@@ -115,26 +115,41 @@ class FloatService : Service() {
         Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    /** How far the status bar reaches down, so no window is drawn under it. */
-    private fun topInset(): Int = if (Build.VERSION.SDK_INT >= 30) {
-        runCatching {
-            windowManager.currentWindowMetrics.windowInsets
-                .getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()).top
-        }.getOrDefault(dp(24))
-    } else {
-        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
-        if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
+    /**
+     * How far the status bar reaches down, so no window is drawn under it.
+     *
+     * An overlay window is placed in display coordinates: it gets no activity insets, and on some
+     * builds the metrics' own inset comes back as zero for a service context. So both sources are
+     * read and the larger wins: the window metrics' status bar inset, and the platform's own
+     * status_bar_height dimension. On a device with a status bar the second one is never zero.
+     */
+    private fun topInset(): Int {
+        val fromMetrics = if (Build.VERSION.SDK_INT >= 30) {
+            runCatching {
+                windowManager.currentWindowMetrics.windowInsets
+                    .getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
+            }.getOrDefault(0)
+        } else 0
+        val fromResources = resources.getIdentifier("status_bar_height", "dimen", "android")
+            .takeIf { it > 0 }
+            ?.let { resources.getDimensionPixelSize(it) }
+            ?: 0
+        return Insets.statusBar(resources, fromMetrics)
     }
 
-    /** How far the navigation bar reaches up. */
-    private fun bottomInset(): Int = if (Build.VERSION.SDK_INT >= 30) {
-        runCatching {
-            windowManager.currentWindowMetrics.windowInsets
-                .getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()).bottom
-        }.getOrDefault(0)
-    } else {
-        val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
-        if (id > 0) resources.getDimensionPixelSize(id) else 0
+    /** The same for the navigation bar, with no floor: a device may have none. */
+    private fun bottomInset(): Int {
+        val fromMetrics = if (Build.VERSION.SDK_INT >= 30) {
+            runCatching {
+                windowManager.currentWindowMetrics.windowInsets
+                    .getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom
+            }.getOrDefault(0)
+        } else 0
+        val fromResources = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+            .takeIf { it > 0 }
+            ?.let { resources.getDimensionPixelSize(it) }
+            ?: 0
+        return Insets.navigationBar(resources, fromMetrics)
     }
 
     private fun clampY(y: Int, height: Int): Int {
@@ -723,6 +738,10 @@ class FloatService : Service() {
 
         override fun onQualities(qualities: List<String>, selected: Int) {
             chrome?.bind(currentTitle, qualities, selected)
+        }
+
+        override fun onTiming(line: String) {
+            chrome?.showTiming(line)
         }
 
         override fun onFailure(message: String) {
