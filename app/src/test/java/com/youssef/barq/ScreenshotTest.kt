@@ -49,14 +49,10 @@ class ScreenshotTest {
                     state = HomeState(
                         link = "https://www.facebook.com/reel/682865820350105/",
                         phase = Phase.READY,
-                        quality = "بلا بيانات",
-                        recent = listOf(
-                            RecentItem("682865820350105", "https://www.facebook.com/reel/682865820350105/", "ريل فيسبوك", 0L)
-                        )
+                        quality = "بلا بيانات"
                     ),
                     onLink = {},
-                    onPlay = {},
-                    onRecent = {}
+                    onPlay = {}
                 )
             }
         }

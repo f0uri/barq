@@ -38,8 +38,7 @@ data class HomeState(
     val link: String = "",
     val phase: Phase = Phase.IDLE,
     val quality: String = "",
-    val reason: String = "",
-    val recent: List<RecentItem> = emptyList()
+    val reason: String = ""
 )
 
 /**
@@ -53,8 +52,7 @@ data class HomeState(
 fun HomeScreen(
     state: HomeState,
     onLink: (String) -> Unit,
-    onPlay: () -> Unit,
-    onRecent: (RecentItem) -> Unit
+    onPlay: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -127,44 +125,6 @@ fun HomeScreen(
             Text("شغّل", fontSize = 15.sp, fontFamily = PlexArabic)
         }
 
-        if (state.recent.isNotEmpty()) {
-            Spacer(Modifier.height(28.dp))
-            Text("آخر ما شغّلت", fontSize = 12.sp, fontFamily = PlexArabic, color = Tokens.Muted)
-            Spacer(Modifier.height(8.dp))
-            state.recent.forEach { item ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(
-                            interactionSource = androidx.compose.runtime.remember {
-                                MutableInteractionSource()
-                            },
-                            indication = null
-                        ) { onRecent(item) }
-                        .padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(item.title, fontSize = 14.sp, fontFamily = PlexArabic, color = Tokens.Ink)
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            item.link,
-                            style = androidx.compose.ui.text.TextStyle(
-                                fontSize = 11.sp,
-                                fontFamily = PlexArabic,
-                                textDirection = androidx.compose.ui.text.style.TextDirection.Ltr
-                            ),
-                            color = Tokens.Muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Text("تشغيل", fontSize = 12.sp, fontFamily = PlexArabic, color = Tokens.Accent)
-                }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Tokens.Line))
-            }
-        }
         Spacer(Modifier.height(40.dp))
     }
 }

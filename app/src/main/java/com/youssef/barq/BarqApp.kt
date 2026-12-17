@@ -52,19 +52,19 @@ fun BarqApp(initial: String = "") {
     var phase by remember { mutableStateOf(Phase.IDLE) }
     var quality by remember { mutableStateOf("") }
     var reason by remember { mutableStateOf("") }
-    var recent by remember { mutableStateOf(Recent.list(context)) }
     var ready by remember { mutableStateOf<Resolver.Ready?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
     var update by remember { mutableStateOf<Update.Info?>(null) }
     var updateProgress by remember { mutableStateOf(-1) }
 
-    fun openPlayer(item: RecentItem) {
-        val resolved = ready?.takeIf { it.id == item.id } ?: Resolver.cached(item.id)
+    fun openPlayer(address: String) {
+        val id = Links.id(address) ?: address
+        val resolved = ready?.takeIf { it.id == id } ?: Resolver.cached(id)
         context.startActivity(
             Intent(context, PlayerActivity::class.java)
-                .putExtra(PlayerActivity.EXTRA_LINK, item.link)
-                .putExtra(PlayerActivity.EXTRA_ID, item.id)
-                .putExtra(PlayerActivity.EXTRA_TITLE, item.title)
+                .putExtra(PlayerActivity.EXTRA_LINK, address)
+                .putExtra(PlayerActivity.EXTRA_ID, id)
+                .putExtra(PlayerActivity.EXTRA_TITLE, Recent.title(address))
                 .putExtra(PlayerActivity.EXTRA_SD, resolved?.sd.orEmpty())
                 .putExtra(PlayerActivity.EXTRA_HD, resolved?.hd.orEmpty())
                 .putExtra(PlayerActivity.EXTRA_HLS, resolved?.hls.orEmpty())
@@ -114,13 +114,12 @@ fun BarqApp(initial: String = "") {
     }
 
     LaunchedEffect(Unit) {
-        recent = Recent.list(context)
         if (initial.isNotBlank()) resolveNow(initial)
         update = withContext(Dispatchers.IO) { Update.latest() }
             ?.takeIf { Update.isNewer(it.version, BuildConfig.VERSION_NAME) }
     }
 
-    val state = HomeState(link = link, phase = phase, quality = quality, reason = reason, recent = recent)
+    val state = HomeState(link = link, phase = phase, quality = quality, reason = reason)
 
     Box(modifier = Modifier.fillMaxSize()) {
         HomeScreen(
@@ -137,19 +136,7 @@ fun BarqApp(initial: String = "") {
                     return@HomeScreen
                 }
                 Feedback.tap(context)
-                val item = RecentItem(
-                    id = Links.id(address) ?: address,
-                    link = address,
-                    title = Recent.title(address),
-                    at = System.currentTimeMillis()
-                )
-                Recent.add(context, item)
-                recent = Recent.list(context)
-                openPlayer(item)
-            },
-            onRecent = { item ->
-                Feedback.soft(context)
-                openPlayer(item)
+                openPlayer(address)
             }
         )
 
