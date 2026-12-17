@@ -20,7 +20,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -28,6 +30,7 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -112,6 +115,34 @@ class FloatService : Service() {
         Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
+    /** How far the status bar reaches down, so no window is drawn under it. */
+    private fun topInset(): Int = if (Build.VERSION.SDK_INT >= 30) {
+        runCatching {
+            windowManager.currentWindowMetrics.windowInsets
+                .getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()).top
+        }.getOrDefault(dp(24))
+    } else {
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
+    }
+
+    /** How far the navigation bar reaches up. */
+    private fun bottomInset(): Int = if (Build.VERSION.SDK_INT >= 30) {
+        runCatching {
+            windowManager.currentWindowMetrics.windowInsets
+                .getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()).bottom
+        }.getOrDefault(0)
+    } else {
+        val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        if (id > 0) resources.getDimensionPixelSize(id) else 0
+    }
+
+    private fun clampY(y: Int, height: Int): Int {
+        val min = topInset() + dp(4)
+        val max = (screenH - height - bottomInset() - dp(24)).coerceAtLeast(min)
+        return y.coerceIn(min, max)
+    }
+
     private val screenW: Int get() = resources.displayMetrics.widthPixels
     private val screenH: Int get() = resources.displayMetrics.heightPixels
 
@@ -150,7 +181,7 @@ class FloatService : Service() {
         // The windows do not rotate with the screen: their numbers are recomputed and re-clamped.
         bubble?.let {
             bubbleX = bubbleX.coerceIn(0, (screenW - dp(54)).coerceAtLeast(0))
-            bubbleY = bubbleY.coerceIn(0, (screenH - dp(54) - dp(24)).coerceAtLeast(0))
+            bubbleY = clampY(bubbleY, dp(54))
             it.layoutParams = (it.layoutParams as WindowManager.LayoutParams).apply { x = bubbleX; y = bubbleY }
             runCatching { windowManager.updateViewLayout(it, it.layoutParams) }
         }
@@ -183,7 +214,7 @@ class FloatService : Service() {
         bubbleX = prefs.getInt("bx", screenW - size - dp(4))
         bubbleY = prefs.getInt("by", screenH / 3)
         bubbleX = bubbleX.coerceIn(0, (screenW - size).coerceAtLeast(0))
-        bubbleY = bubbleY.coerceIn(0, (screenH - size - dp(24)).coerceAtLeast(0))
+        bubbleY = clampY(bubbleY, size)
 
         val params = baseParams(size, size).apply { x = bubbleX; y = bubbleY }
         view.setOnTouchListener(bubbleTouch(size))
@@ -222,7 +253,7 @@ class FloatService : Service() {
                     if (!moved && hypot(dx.toDouble(), dy.toDouble()) > slop) moved = true
                     if (moved) {
                         bubbleX = (fromX + dx.toInt()).coerceIn(0, (screenW - size).coerceAtLeast(0))
-                        bubbleY = (fromY + dy.toInt()).coerceIn(0, (screenH - size - dp(24)).coerceAtLeast(0))
+                        bubbleY = clampY(fromY + dy.toInt(), size)
                         val params = view.layoutParams as WindowManager.LayoutParams
                         params.x = bubbleX
                         params.y = bubbleY
@@ -414,6 +445,24 @@ class FloatService : Service() {
             }.start()
         }
 
+        // Prefetch while he is still pasting: the resolution starts as soon as the field holds a
+        // link he could mean, and the tap then reads the five-minute cache instead of the network.
+        var prefetch: Runnable? = null
+        field.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                prefetch?.let { handler.removeCallbacks(it) }
+                val address = Links.extract(s?.toString().orEmpty()) ?: return
+                if (Links.kind(address) == LinkKind.UNKNOWN) return
+                val task = Runnable {
+                    Thread { Resolver.resolve(address) }.start()
+                }
+                prefetch = task
+                handler.postDelayed(task, 350)
+            }
+        })
+
         watch.setOnClickListener { resolve(field.text.toString()) }
         field.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
@@ -483,7 +532,7 @@ class FloatService : Service() {
 
         windowWidth = prefs.getInt("ww", min(dp(290), screenW - dp(24))).coerceIn(dp(170), screenW)
         windowX = prefs.getInt("wx", dp(12))
-        windowY = prefs.getInt("wy", dp(120))
+        windowY = clampY(prefs.getInt("wy", dp(120)), windowWidth * 9 / 16)
         window = container
         applyWindowLayout()
         container.setOnTouchListener(windowTouch(container))
@@ -506,7 +555,7 @@ class FloatService : Service() {
             params.width = windowWidth
             params.height = windowWidth * 9 / 16
             params.x = windowX.coerceIn(0, (screenW - windowWidth).coerceAtLeast(0))
-            params.y = windowY.coerceIn(0, (screenH - params.height - dp(24)).coerceAtLeast(0))
+            params.y = clampY(windowY, params.height)
             (view.background as? GradientDrawable)?.cornerRadius = dp(14).toFloat()
             view.elevation = dp(10).toFloat()
         }
@@ -554,7 +603,7 @@ class FloatService : Service() {
                 if (!moved && hypot(dx.toDouble(), dy.toDouble()) > slop) moved = true
                 if (moved) {
                     windowX = (fromX + dx.toInt()).coerceIn(0, (screenW - windowWidth).coerceAtLeast(0))
-                    windowY = (fromY + dy.toInt()).coerceIn(0, (screenH - windowWidth * 9 / 16 - dp(24)).coerceAtLeast(0))
+                    windowY = clampY(fromY + dy.toInt(), windowWidth * 9 / 16)
                     val params = view.layoutParams as WindowManager.LayoutParams
                     params.x = windowX
                     params.y = windowY
@@ -604,7 +653,7 @@ class FloatService : Service() {
         val delta = target - windowWidth
         windowWidth = target
         windowX = (windowX - delta / 2).coerceIn(0, (screenW - windowWidth).coerceAtLeast(0))
-        windowY = (windowY - (delta * 9 / 16) / 2).coerceIn(0, (screenH - windowWidth * 9 / 16 - dp(24)).coerceAtLeast(0))
+        windowY = clampY(windowY - (delta * 9 / 16) / 2, windowWidth * 9 / 16)
         applyWindowLayout()
     }
 

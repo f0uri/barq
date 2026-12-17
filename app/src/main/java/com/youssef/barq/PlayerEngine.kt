@@ -43,7 +43,6 @@ class PlayerEngine(
     private var hls = ""
     private var id = ""
     private var link = ""
-    private var switched = false
     private var refetched = false
     private var qualities: List<String> = emptyList()
     private var selected = 0
@@ -61,18 +60,15 @@ class PlayerEngine(
     init {
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_READY && !switched && hd.isNotBlank()) {
-                    handler.postDelayed({
-                        if (switched) return@postDelayed
-                        if (!player.isPlaying || player.currentPosition < 900) return@postDelayed
-                        val at = player.currentPosition
-                        switched = true
-                        selected = qualities.indexOf("HD").coerceAtLeast(0)
-                        listener.onQualities(qualities, selected)
-                        play(hd, at)
-                    }, 1_200L)
-                }
+                // No automatic SD to HD swap. It replaced the media source mid-reel, and the
+                // player restarted from zero in front of him: a visible restart is worse than a
+                // softer picture. HD is a control he chooses, and that switch keeps its position.
                 if (state == Player.STATE_READY && qualities.isEmpty()) buildQualities()
+            }
+
+            override fun onRenderedFirstFrame() {
+                Timing.mark("frame")
+                Timing.log()
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -99,7 +95,6 @@ class PlayerEngine(
         this.link = link
         id = Links.id(link) ?: link
         refetched = false
-        switched = false
         qualities = emptyList()
         selected = 0
         if (prefetched != null) {
@@ -117,7 +112,7 @@ class PlayerEngine(
             withContext(Dispatchers.Main) {
                 when (result) {
                     is Resolver.Result.Ok -> adopt(result.ready)
-                    is Resolver.Result.Fail -> listener.onFailure(Resolver.line(result.reason))
+                    is Resolver.Result.Fail -> listener.onFailure(Resolver.line(result.reason) + " · " + Timing.summary())
                 }
             }
         }
@@ -147,6 +142,7 @@ class PlayerEngine(
     }
 
     private fun play(address: String, from: Long) {
+        Timing.mark("source")
         player.setMediaItem(MediaItem.fromUri(address), from)
         player.prepare()
         player.playWhenReady = true
@@ -156,7 +152,7 @@ class PlayerEngine(
     private fun retryOnce(error: PlaybackException) {
         if (id.isNotBlank()) Resolver.drop(id)
         if (refetched) {
-            listener.onFailure("تعذّر تشغيل هذا الفيديو")
+            listener.onFailure("تعذّر تشغيل هذا الفيديو · " + Timing.summary())
             return
         }
         refetched = true
@@ -169,11 +165,10 @@ class PlayerEngine(
                         sd = result.ready.sd
                         hd = result.ready.hd
                         hls = result.ready.hls
-                        switched = false
                         buildQualities()
                         play(sd.ifBlank { hd.ifBlank { hls } }, 0)
                     }
-                    is Resolver.Result.Fail -> listener.onFailure(Resolver.line(result.reason))
+                    is Resolver.Result.Fail -> listener.onFailure(Resolver.line(result.reason) + " · " + Timing.summary())
                 }
             }
         }
@@ -219,7 +214,6 @@ class PlayerEngine(
         if (address.isBlank()) return
         selected = index
         val at = player.currentPosition
-        switched = name != "SD"
         play(address, at)
         listener.onQualities(qualities, selected)
     }

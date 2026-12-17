@@ -40,9 +40,9 @@ object Http {
     /** One byte, to ask a host whether it answers at all. */
     val probe: OkHttpClient = OkHttpClient.Builder()
         .connectionPool(pool)
-        .connectTimeout(3, TimeUnit.SECONDS)
-        .readTimeout(3, TimeUnit.SECONDS)
-        .callTimeout(4, TimeUnit.SECONDS)
+        .connectTimeout(2, TimeUnit.SECONDS)
+        .readTimeout(2, TimeUnit.SECONDS)
+        .callTimeout(2, TimeUnit.SECONDS)
         .build()
 }
 
