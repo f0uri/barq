@@ -64,6 +64,9 @@ class PlayerActivity : ComponentActivity() {
 
         var quality by mutableStateOf(if (sd.isNotBlank()) "SD" else "HD")
         var failure by mutableStateOf("")
+        // The player opens first and works out the address second: the wait he perceives is the
+        // player appearing, not the video arriving.
+        var loading by mutableStateOf(sd.isBlank() && hd.isBlank() && hls.isBlank())
         var switched = false
         var refetched = false
 
@@ -131,14 +134,50 @@ class PlayerActivity : ComponentActivity() {
             }
         })
 
-        val first = sd.ifBlank { hd.ifBlank { hls } }
-        start(first)
+        fun begin() {
+            val ready = sd.ifBlank { hd.ifBlank { hls } }
+            if (ready.isNotBlank()) {
+                loading = false
+                start(ready)
+                return
+            }
+            loading = true
+            if (link.isBlank()) {
+                loading = false
+                failure = "لا يوجد رابط"
+                return
+            }
+            scope.launch {
+                val result = Resolver.resolve(link)
+                withContext(Dispatchers.Main) {
+                    loading = false
+                    when (result) {
+                        is Resolver.Result.Ok -> {
+                            sd = result.ready.sd
+                            hd = result.ready.hd
+                            switched = false
+                            quality = "SD"
+                            start(sd.ifBlank { hd.ifBlank { result.ready.hls } })
+                        }
+                        is Resolver.Result.Fail -> failure = Resolver.line(result.reason)
+                    }
+                }
+            }
+        }
+
+        begin()
 
         setContent {
             BarqTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     PlayerScreen(
-                        state = PlayerState(title = title, quality = quality, zeroRated = zeroRated, failure = failure),
+                        state = PlayerState(
+                            title = title,
+                            quality = quality,
+                            zeroRated = zeroRated,
+                            failure = failure,
+                            loading = loading
+                        ),
                         onBack = { finish() },
                         video = {
                             AndroidView(

@@ -130,8 +130,13 @@ fun BarqApp(initial: String = "") {
                 resolveNow(text)
             },
             onPlay = {
-                Feedback.tap(context)
                 val address = Links.extract(link).orEmpty()
+                if (address.isBlank() || Links.kind(address) == LinkKind.UNKNOWN) {
+                    phase = Phase.FAILED
+                    reason = "هذا ليس رابط ريل"
+                    return@HomeScreen
+                }
+                Feedback.tap(context)
                 val item = RecentItem(
                     id = Links.id(address) ?: address,
                     link = address,

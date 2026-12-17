@@ -118,7 +118,8 @@ fun HomeScreen(
         Spacer(Modifier.height(14.dp))
         Button(
             onClick = onPlay,
-            enabled = state.phase == Phase.READY,
+            // The button never waits for the network: the player opens and resolves inside it.
+            enabled = state.link.isNotBlank(),
             modifier = Modifier.fillMaxWidth().height(50.dp),
             shape = RoundedCornerShape(25.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Tokens.Accent, contentColor = Color.White)
@@ -173,7 +174,8 @@ data class PlayerState(
     val title: String = "ريل",
     val quality: String = "",
     val zeroRated: Boolean = false,
-    val failure: String = ""
+    val failure: String = "",
+    val loading: Boolean = false
 )
 
 /** The player: the reel full screen, the system's own controls over it. */
@@ -213,6 +215,18 @@ fun PlayerScreen(state: PlayerState, onBack: () -> Unit, video: @Composable () -
                 fontSize = 11.sp,
                 fontFamily = PlexArabic
             )
+        }
+        if (state.loading) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(24.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0x99000000))
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
+            ) {
+                Text("جارٍ التحضير…", color = Color.White, fontSize = 13.sp, fontFamily = PlexArabic)
+            }
         }
         if (state.failure.isNotBlank()) {
             Box(
