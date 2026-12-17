@@ -2,6 +2,10 @@ package com.youssef.barq
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -54,8 +58,39 @@ fun BarqApp(initial: String = "") {
     var reason by remember { mutableStateOf("") }
     var ready by remember { mutableStateOf<Resolver.Ready?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
+    var bubbleOn by remember { mutableStateOf(FloatService.isRunning) }
     var update by remember { mutableStateOf<Update.Info?>(null) }
     var updateProgress by remember { mutableStateOf(-1) }
+
+    val overlayLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (Settings.canDrawOverlays(context)) {
+            FloatService.start(context)
+            bubbleOn = true
+        }
+    }
+
+    fun toggleBubble() {
+        if (FloatService.isRunning) {
+            FloatService.stop(context)
+            bubbleOn = false
+            return
+        }
+        if (!Settings.canDrawOverlays(context)) {
+            // The permission lives in the system settings, not in a dialog: the gate is the
+            // intent, and the toggle is applied when it comes back granted.
+            overlayLauncher.launch(
+                Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + context.packageName)
+                )
+            )
+            return
+        }
+        FloatService.start(context)
+        bubbleOn = true
+    }
 
     fun openPlayer(address: String) {
         val id = Links.id(address) ?: address
@@ -128,6 +163,8 @@ fun BarqApp(initial: String = "") {
                 link = text
                 resolveNow(text)
             },
+            bubbleOn = bubbleOn,
+            onBubble = { toggleBubble() },
             onPlay = {
                 val address = Links.extract(link).orEmpty()
                 if (address.isBlank() || Links.kind(address) == LinkKind.UNKNOWN) {
