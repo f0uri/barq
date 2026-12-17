@@ -4,7 +4,7 @@ kotlin = "2.4.21"
 compileSdk-major = "37"
 compileSdk-minor = "2"
 minSdk = "26"
-targetSdk = "35"
+targetSdk = "36"
 
 core-ktx = "1.13.1"
 activity-compose = "1.9.3"
