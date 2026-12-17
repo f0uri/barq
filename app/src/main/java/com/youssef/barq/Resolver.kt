@@ -89,6 +89,24 @@ object Resolver {
             }
             if (attempt < ATTEMPTS - 1) Thread.sleep(BETWEEN_MS)
         }
+
+        // One last try, with the share link's own path segment rewritten from v to r. The reel
+        // is the same; only the shape Facebook answers with its player changes.
+        val rewritten = Links.shareRewrite(address)
+        if (rewritten != null) {
+            val html = Fetcher.page(rewritten)
+            if (html != null && html.isNotBlank()) {
+                sawPage = true
+                val found = Extract.parse(html)
+                if (!found.empty) {
+                    val ready = best(id, found)
+                    if (ready != null) {
+                        remember(ready)
+                        return Result.Ok(ready)
+                    }
+                }
+            }
+        }
         return Result.Fail(if (sawPage) Reason.NO_VIDEO else Reason.NETWORK)
     }
 

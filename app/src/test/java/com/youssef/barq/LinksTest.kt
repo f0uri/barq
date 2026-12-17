@@ -44,6 +44,46 @@ class LinksTest {
     }
 
     @Test
+    fun aShareLinkInEitherShapeIsRecognised() {
+        assertEquals("1MZseinjyU", Links.id("https://www.facebook.com/share/v/1MZseinjyU/"))
+        assertEquals("1MZseinjyU", Links.id("https://www.facebook.com/share/r/1MZseinjyU/"))
+        assertEquals(LinkKind.FACEBOOK, Links.kind("https://www.facebook.com/share/v/1MZseinjyU/"))
+        assertEquals(LinkKind.FACEBOOK, Links.kind("https://www.facebook.com/share/r/1MZseinjyU/"))
+        assertTrue(Links.isReel("https://www.facebook.com/share/v/1MZseinjyU/"))
+        // A code with the characters a share code really uses.
+        assertEquals("aB-9_z", Links.id("https://www.facebook.com/share/v/aB-9_z/"))
+    }
+
+    @Test
+    fun aShareLinkIsRewrittenFromVToROnce() {
+        assertEquals(
+            "https://www.facebook.com/share/r/1MZseinjyU/",
+            Links.shareRewrite("https://www.facebook.com/share/v/1MZseinjyU/")
+        )
+        // Already the r shape: nothing to rewrite.
+        assertNull(Links.shareRewrite("https://www.facebook.com/share/r/1MZseinjyU/"))
+        // Not a share link at all: never touched.
+        assertNull(Links.shareRewrite("https://www.facebook.com/reel/682865820350105/"))
+    }
+
+    @Test
+    fun everyShapeWeSupportStillCarriesItsId() {
+        val shapes = mapOf(
+            "https://www.facebook.com/reel/682865820350105/" to "682865820350105",
+            "https://www.facebook.com/reels/682865820350105" to "682865820350105",
+            "https://www.facebook.com/someone/videos/123456789012345/" to "123456789012345",
+            "https://www.facebook.com/watch/?v=10153231379946729" to "10153231379946729",
+            "https://www.facebook.com/share/v/1MZseinjyU/" to "1MZseinjyU",
+            "https://www.facebook.com/share/r/1MZseinjyU/" to "1MZseinjyU",
+            "https://www.instagram.com/reel/Cx1aB2cD3eF/" to "Cx1aB2cD3eF"
+        )
+        shapes.forEach { (link, id) ->
+            assertEquals("id for " + link, id, Links.id(link))
+            assertTrue("recognised: " + link, Links.isReel(link))
+        }
+    }
+
+    @Test
     fun fbWatchIsAcceptedWithoutAnId() {
         assertEquals(LinkKind.FACEBOOK, Links.kind("https://fb.watch/rAbCdEfGhI/"))
         assertNull(Links.id("https://fb.watch/rAbCdEfGhI/"))
