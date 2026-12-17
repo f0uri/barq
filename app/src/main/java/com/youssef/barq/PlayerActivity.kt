@@ -25,7 +25,7 @@ import androidx.media3.ui.PlayerView
  * It is a plain activity with views built in code, because the chrome it shares with the overlay
  * is views, not composables. The engine is the same class the window uses.
  */
-@UnstableApi
+@androidx.annotation.OptIn(UnstableApi::class)
 class PlayerActivity : ComponentActivity() {
 
     companion object {

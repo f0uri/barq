@@ -23,7 +23,7 @@ import kotlinx.coroutines.withContext
  * One instance owns the ExoPlayer, the address chain, the SD to HD switch and the retry, so the
  * two surfaces cannot drift apart. The window and the activity only draw what this reports.
  */
-@UnstableApi
+@androidx.annotation.OptIn(UnstableApi::class)
 class PlayerEngine(
     private val context: Context,
     private val listener: Listener

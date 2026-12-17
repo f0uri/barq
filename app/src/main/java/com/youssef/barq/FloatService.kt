@@ -9,6 +9,9 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.provider.Settings
+import androidx.core.content.ContextCompat
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -34,7 +37,6 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import kotlin.math.abs
@@ -51,7 +53,7 @@ import kotlin.math.min
  *
  * The dock (the audio-only edge strip) is not built yet: it is the one piece that was held back.
  */
-@UnstableApi
+@androidx.annotation.OptIn(UnstableApi::class)
 class FloatService : Service() {
 
     companion object {
@@ -101,6 +103,14 @@ class FloatService : Service() {
 
     private val density get() = resources.displayMetrics.density
     private fun dp(value: Number): Int = (value.toFloat() * density).toInt()
+
+    /** The overlay permission, checked before every window is added. */
+    private fun canOverlay(): Boolean = Settings.canDrawOverlays(this)
+
+    /** Notifications need POST_NOTIFICATIONS from API 33; a missing grant is silent, not fatal. */
+    private fun canNotify(): Boolean =
+        Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     private val screenW: Int get() = resources.displayMetrics.widthPixels
     private val screenH: Int get() = resources.displayMetrics.heightPixels
@@ -178,6 +188,11 @@ class FloatService : Service() {
         val params = baseParams(size, size).apply { x = bubbleX; y = bubbleY }
         view.setOnTouchListener(bubbleTouch(size))
         bubble = view
+        if (!canOverlay()) {
+            notifyText("تعذّر عرض الأيقونة: تحقّق من إذن الظهور فوق التطبيقات")
+            stopSelf()
+            return
+        }
         runCatching { windowManager.addView(view, params) }.onFailure {
             notifyText("تعذّر عرض الأيقونة: تحقّق من إذن الظهور فوق التطبيقات")
             stopSelf()
@@ -417,6 +432,10 @@ class FloatService : Service() {
             WindowManager.LayoutParams.MATCH_PARENT
         ).apply { softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN }
         panel = root
+        if (!canOverlay()) {
+            closePanel()
+            return
+        }
         runCatching { windowManager.addView(root, params) }
 
         field.requestFocus()
@@ -493,7 +512,7 @@ class FloatService : Service() {
         }
         if (view.isAttachedToWindow) {
             runCatching { windowManager.updateViewLayout(view, params) }
-        } else {
+        } else if (canOverlay()) {
             runCatching { windowManager.addView(view, params) }
         }
         chrome?.applyAdaptive(if (fullscreen) screenW else windowWidth, fullscreen)
@@ -740,6 +759,8 @@ class FloatService : Service() {
 
     private var lastNotice = ""
 
+    // The guard above is the real check; lint's checker only recognises an inline one.
+    @android.annotation.SuppressLint("MissingPermission")
     private fun notifyText(text: String) {
         if (text == lastNotice) return
         lastNotice = text
@@ -751,6 +772,7 @@ class FloatService : Service() {
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
+        if (!canNotify()) return
         runCatching {
             NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification)
         }
