@@ -38,3 +38,15 @@ repository secrets and is never committed.
 
 The interface in this build is a placeholder: it exists so the engine can be exercised on a phone
 while the design is being supplied. It is not the app's final look.
+
+## Navigation: none, on purpose
+
+برق is one screen and one player: `MainActivity` holds the field, the status and the list, and
+`PlayerActivity` is opened with an explicit intent. There is no navigation graph, and no
+`NavHost`/`navigation-compose` anywhere in the build.
+
+If navigation is ever needed here, it goes on **androidx.navigation3 (1.2.2, stable)** from the
+start, not NavHost: the app owns the back stack as a list of keys, `NavDisplay` renders it,
+navigation is `backStack.add(key)` / `removeLastOrNull()`, and the stack survives process death.
+Per-screen transitions belong in each `NavEntry`'s metadata map. Do not add NavHost out of habit:
+the old navigation library is in maintenance mode, critical fixes only.

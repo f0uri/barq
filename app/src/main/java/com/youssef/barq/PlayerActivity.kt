@@ -17,6 +17,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -35,6 +36,7 @@ import kotlinx.coroutines.withContext
  * front of it. Every request carries the page's own user agent and Facebook's referer, because the
  * media host refuses a request without them.
  */
+@androidx.annotation.OptIn(UnstableApi::class)
 class PlayerActivity : ComponentActivity() {
 
     companion object {
