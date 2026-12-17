@@ -125,21 +125,29 @@ object Resolver {
      * to fail on.
      */
     private fun best(id: String, found: Found): Ready? {
-        // One probe, on the address that plays first, with a two-second ceiling. The high address
-        // is not probed: it is only reached from the quality control, and a dead address there is
-        // an error the player reports rather than a wait in front of the video.
-        val firstCandidate = found.sd.ifBlank { found.hd }
-        val twin = Extract.twin(firstCandidate)?.takeIf { Fetcher.answers(it) }
-        Timing.mark("twin")
-        val zeroRated = twin != null
-
-        val sd = if (found.sd.isNotBlank()) (Extract.twin(found.sd)?.takeIf { it == twin } ?: found.sd) else ""
-        val hd = found.hd
+        // He wants the best picture, so the high address is what plays. Its zero-rated twin is
+        // probed first, then the high address on the normal host, and the standard address only
+        // when the high one does not answer at all. Two probes at most, two seconds each.
+        val hdTwin = Extract.twin(found.hd)?.takeIf { Fetcher.answers(it) }
+        Timing.mark("probe-hd-twin")
+        val hd = when {
+            hdTwin != null -> hdTwin
+            found.hd.isNotBlank() && Fetcher.answers(found.hd) -> found.hd
+            else -> ""
+        }
+        val sdTwin = if (hd.isBlank()) Extract.twin(found.sd)?.takeIf { Fetcher.answers(it) } else null
+        val sd = when {
+            sdTwin != null -> sdTwin
+            hd.isNotBlank() -> found.sd
+            found.sd.isNotBlank() && Fetcher.answers(found.sd) -> found.sd
+            else -> ""
+        }
+        Timing.mark("probe")
         val hls = found.hls
         val dash = found.dash
-        val first = sd.ifBlank { hd.ifBlank { hls.ifBlank { dash } } }
+        val first = hd.ifBlank { sd.ifBlank { hls.ifBlank { dash } } }
         if (first.isBlank()) return null
-        return Ready(id = id, sd = sd, hd = hd, hls = hls, zeroRated = zeroRated, at = System.currentTimeMillis())
+        return Ready(id = id, sd = sd, hd = hd, hls = hls, zeroRated = hdTwin != null || sdTwin != null, at = System.currentTimeMillis())
     }
 
     /** The line the screen shows for a refusal, in the app's own words. */

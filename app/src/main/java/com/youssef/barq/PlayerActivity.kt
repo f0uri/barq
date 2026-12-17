@@ -158,6 +158,10 @@ class PlayerActivity : ComponentActivity() {
             chrome?.bind(intent.getStringExtra(EXTRA_TITLE).orEmpty(), qualities, selected)
         }
 
+        override fun onTiming(line: String) {
+            chrome?.showTiming(line)
+        }
+
         override fun onFailure(message: String) {
             chrome?.showError(message)
             showControls(true)

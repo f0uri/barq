@@ -33,6 +33,9 @@ class PlayerEngine(
         fun onTick(playing: Boolean, buffering: Boolean, positionMs: Long, durationMs: Long)
         fun onQualities(qualities: List<String>, selected: Int)
         fun onFailure(message: String)
+
+        /** The numbers, when the first frame took long enough to explain itself. */
+        fun onTiming(line: String)
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -69,6 +72,14 @@ class PlayerEngine(
             override fun onRenderedFirstFrame() {
                 Timing.mark("frame")
                 Timing.log()
+                val total = Timing.between("start", "frame")
+                if (total > 2_000) {
+                    listener.onTiming(
+                        "الصفحة " + seconds(Timing.between("start", "page")) +
+                            " · probe " + seconds(Timing.between("page", "probe")) +
+                            " · أول صورة " + seconds(total)
+                    )
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -140,6 +151,9 @@ class PlayerEngine(
         selected = 0
         listener.onQualities(qualities, selected)
     }
+
+    private fun seconds(ms: Long): String =
+        if (ms < 0) "—" else String.format(java.util.Locale.US, "%.1fs", ms / 1000.0)
 
     private fun play(address: String, from: Long) {
         Timing.mark("source")

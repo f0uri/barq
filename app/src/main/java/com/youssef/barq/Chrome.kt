@@ -62,6 +62,7 @@ class Chrome(
     private val seek: SeekBar
     private val spinner: ProgressBar
     private val qualityPanel: LinearLayout
+    private val timingLine: TextView
     private val errorCard: LinearLayout
     private val errorText: TextView
     private val rewind: FrameLayout
@@ -211,6 +212,23 @@ class Chrome(
         }
         addView(resize, LayoutParams(dp(36), dp(36), Gravity.BOTTOM or Gravity.END))
 
+        // ---- the timing line: shown only when the first frame took long enough to explain
+        timingLine = TextView(context).apply {
+            typeface = regular
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, sp(if (big) 10.5f else 9.5f))
+            setTextColor(0xCCFFFFFF.toInt())
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(0x66000000)
+            }
+            visibility = View.GONE
+        }
+        addView(timingLine, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).apply {
+            marginStart = dp(10)
+            bottomMargin = dp(if (big) 54 else 40)
+        })
+
         // ---- quality panel
         qualityPanel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -339,6 +357,12 @@ class Chrome(
 
     fun setBuffering(buffering: Boolean) {
         spinner.visibility = if (buffering) View.VISIBLE else View.GONE
+    }
+
+    /** «الصفحة 2.3s · probe 0.3s · أول صورة 0.6s», unobtrusive, under the video. */
+    fun showTiming(line: String) {
+        timingLine.text = line
+        timingLine.visibility = if (line.isBlank()) View.GONE else View.VISIBLE
     }
 
     fun showError(message: String) {
