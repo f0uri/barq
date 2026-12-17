@@ -13,3 +13,6 @@ keystore.properties
 
 # Screenshots are produced by the build, not committed.
 app/build/screenshots/
+
+# Kotlin/Gradle session files
+.kotlin/
