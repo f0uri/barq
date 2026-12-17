@@ -1,0 +1,15 @@
+# Build output
+build/
+app/build/
+.gradle/
+local.properties
+*.iml
+.idea/
+
+# Signing: never in the repository. The CI job decodes it from a secret.
+*.jks
+*.keystore
+keystore.properties
+
+# Screenshots are produced by the build, not committed.
+app/build/screenshots/
