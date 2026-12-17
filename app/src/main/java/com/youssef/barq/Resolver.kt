@@ -67,6 +67,7 @@ object Resolver {
      * why, and the screen says it in its own words.
      */
     fun resolve(link: String): Result {
+        Timing.reset()
         val address = Links.extract(link) ?: return Result.Fail(Reason.NOT_A_REEL)
         if (Links.kind(address) == LinkKind.UNKNOWN) return Result.Fail(Reason.NOT_A_REEL)
         // A fb.watch link carries no id of its own; its address is the key, and the redirect
@@ -76,12 +77,15 @@ object Resolver {
         var sawPage = false
         repeat(ATTEMPTS) { attempt ->
             val html = Fetcher.page(address)
+            Timing.mark("page")
             if (html != null && html.isNotBlank()) {
                 sawPage = true
                 val found = Extract.parse(html)
                 if (!found.empty) {
                     val ready = best(id, found)
                     if (ready != null) {
+                        Timing.mark("ready")
+                        Timing.log()
                         remember(ready)
                         return Result.Ok(ready)
                     }
@@ -101,6 +105,8 @@ object Resolver {
                 if (!found.empty) {
                     val ready = best(id, found)
                     if (ready != null) {
+                        Timing.mark("ready")
+                        Timing.log()
                         remember(ready)
                         return Result.Ok(ready)
                     }
@@ -119,15 +125,18 @@ object Resolver {
      * to fail on.
      */
     private fun best(id: String, found: Found): Ready? {
-        val sdTwin = Extract.twin(found.sd)?.takeIf { Fetcher.answers(it) }
-        val hdTwin = Extract.twin(found.hd)?.takeIf { Fetcher.answers(it) }
-        val zeroRated = sdTwin != null || hdTwin != null
+        // One probe, on the address that plays first, with a two-second ceiling. The high address
+        // is not probed: it is only reached from the quality control, and a dead address there is
+        // an error the player reports rather than a wait in front of the video.
+        val firstCandidate = found.sd.ifBlank { found.hd }
+        val twin = Extract.twin(firstCandidate)?.takeIf { Fetcher.answers(it) }
+        Timing.mark("twin")
+        val zeroRated = twin != null
 
-        val sd = sdTwin ?: found.sd.takeIf { it.isNotBlank() && Fetcher.answers(it) }.orEmpty()
-        val hd = hdTwin ?: found.hd.takeIf { it.isNotBlank() && Fetcher.answers(it) }.orEmpty()
-        val hls = found.hls.takeIf { it.isNotBlank() }.orEmpty()
-        val dash = found.dash.takeIf { it.isNotBlank() }.orEmpty()
-
+        val sd = if (found.sd.isNotBlank()) (Extract.twin(found.sd)?.takeIf { it == twin } ?: found.sd) else ""
+        val hd = found.hd
+        val hls = found.hls
+        val dash = found.dash
         val first = sd.ifBlank { hd.ifBlank { hls.ifBlank { dash } } }
         if (first.isBlank()) return null
         return Ready(id = id, sd = sd, hd = hd, hls = hls, zeroRated = zeroRated, at = System.currentTimeMillis())
