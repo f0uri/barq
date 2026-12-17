@@ -52,7 +52,9 @@ data class HomeState(
 fun HomeScreen(
     state: HomeState,
     onLink: (String) -> Unit,
-    onPlay: () -> Unit
+    onPlay: () -> Unit,
+    bubbleOn: Boolean = false,
+    onBubble: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier

@@ -1,0 +1,249 @@
+package com.youssef.barq
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * The player both the floating window and the full-screen activity use.
+ *
+ * One instance owns the ExoPlayer, the address chain, the SD to HD switch and the retry, so the
+ * two surfaces cannot drift apart. The window and the activity only draw what this reports.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+class PlayerEngine(
+    private val context: Context,
+    private val listener: Listener
+) {
+
+    interface Listener {
+        fun onTick(playing: Boolean, buffering: Boolean, positionMs: Long, durationMs: Long)
+        fun onQualities(qualities: List<String>, selected: Int)
+        fun onFailure(message: String)
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val handler = Handler(Looper.getMainLooper())
+
+    private var sd = ""
+    private var hd = ""
+    private var hls = ""
+    private var id = ""
+    private var link = ""
+    private var switched = false
+    private var refetched = false
+    private var qualities: List<String> = emptyList()
+    private var selected = 0
+    private var ticker: Runnable? = null
+
+    val player: ExoPlayer = ExoPlayer.Builder(context)
+        .setMediaSourceFactory(
+            DefaultMediaSourceFactory(
+                OkHttpDataSource.Factory(Http.media)
+                    .setDefaultRequestProperties(mapOf("User-Agent" to Ua.FB, "Referer" to Ua.REFERER))
+            )
+        )
+        .build()
+
+    init {
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_READY && !switched && hd.isNotBlank()) {
+                    handler.postDelayed({
+                        if (switched) return@postDelayed
+                        if (!player.isPlaying || player.currentPosition < 900) return@postDelayed
+                        val at = player.currentPosition
+                        switched = true
+                        selected = qualities.indexOf("HD").coerceAtLeast(0)
+                        listener.onQualities(qualities, selected)
+                        play(hd, at)
+                    }, 1_200L)
+                }
+                if (state == Player.STATE_READY && qualities.isEmpty()) buildQualities()
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                retryOnce(error)
+            }
+        })
+        startTicker()
+    }
+
+    /** Attaches the surface, once per window. */
+    fun attach(view: PlayerView) {
+        view.player = player
+        view.useController = false
+        view.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+        view.setShutterBackgroundColor(android.graphics.Color.BLACK)
+    }
+
+    /**
+     * Opens a link: a prefetched address plays at once, otherwise the resolution starts here and
+     * the caller shows its spinner. The player object is never replaced, so removing and re-adding
+     * the window resumes instead of restarting.
+     */
+    fun open(link: String, prefetched: Resolver.Ready?) {
+        this.link = link
+        id = Links.id(link) ?: link
+        refetched = false
+        switched = false
+        qualities = emptyList()
+        selected = 0
+        if (prefetched != null) {
+            adopt(prefetched)
+            return
+        }
+        val hit = Resolver.cached(id)
+        if (hit != null) {
+            adopt(hit)
+            return
+        }
+        listener.onTick(false, true, 0, 0)
+        scope.launch {
+            val result = Resolver.resolve(link)
+            withContext(Dispatchers.Main) {
+                when (result) {
+                    is Resolver.Result.Ok -> adopt(result.ready)
+                    is Resolver.Result.Fail -> listener.onFailure(Resolver.line(result.reason))
+                }
+            }
+        }
+    }
+
+    private fun adopt(ready: Resolver.Ready) {
+        sd = ready.sd
+        hd = ready.hd
+        hls = ready.hls
+        buildQualities()
+        val first = sd.ifBlank { hd.ifBlank { hls } }
+        if (first.isBlank()) {
+            listener.onFailure("لم نجد فيديو في هذا الرابط")
+            return
+        }
+        play(first, 0)
+    }
+
+    private fun buildQualities() {
+        val list = ArrayList<String>()
+        if (sd.isNotBlank()) list.add("SD")
+        if (hd.isNotBlank()) list.add("HD")
+        if (list.isEmpty() && hls.isNotBlank()) list.add("HLS")
+        qualities = list
+        selected = 0
+        listener.onQualities(qualities, selected)
+    }
+
+    private fun play(address: String, from: Long) {
+        player.setMediaItem(MediaItem.fromUri(address), from)
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    /** One refetch, then the error is the caller's to show. */
+    private fun retryOnce(error: PlaybackException) {
+        if (id.isNotBlank()) Resolver.drop(id)
+        if (refetched) {
+            listener.onFailure("تعذّر تشغيل هذا الفيديو")
+            return
+        }
+        refetched = true
+        listener.onTick(false, true, 0, 0)
+        scope.launch {
+            val result = Resolver.resolve(link)
+            withContext(Dispatchers.Main) {
+                when (result) {
+                    is Resolver.Result.Ok -> {
+                        sd = result.ready.sd
+                        hd = result.ready.hd
+                        hls = result.ready.hls
+                        switched = false
+                        buildQualities()
+                        play(sd.ifBlank { hd.ifBlank { hls } }, 0)
+                    }
+                    is Resolver.Result.Fail -> listener.onFailure(Resolver.line(result.reason))
+                }
+            }
+        }
+    }
+
+    fun toggle() {
+        if (player.isPlaying) player.pause() else player.play()
+    }
+
+    fun seekTo(positionMs: Long) {
+        player.seekTo(positionMs)
+    }
+
+    fun seekFraction(fraction: Float) {
+        val duration = player.duration
+        if (duration > 0) player.seekTo((duration * fraction).toLong())
+    }
+
+    fun rewind() = seekTo((player.currentPosition - 10_000).coerceAtLeast(0))
+
+    fun forward() = seekTo(player.currentPosition + 10_000)
+
+    fun setSpeed(value: Float) {
+        player.setPlaybackSpeed(value)
+    }
+
+    fun nextSpeed(): Float {
+        val steps = listOf(1f, 1.25f, 1.5f, 2f, 0.75f, 0.5f)
+        val current = player.playbackParameters.speed
+        val index = steps.indexOfFirst { it == current }
+        val next = steps[(index + 1).mod(steps.size)]
+        player.setPlaybackSpeed(next)
+        return next
+    }
+
+    fun selectQuality(index: Int) {
+        val name = qualities.getOrNull(index) ?: return
+        val address = when (name) {
+            "HD" -> hd
+            "SD" -> sd
+            else -> hls
+        }
+        if (address.isBlank()) return
+        selected = index
+        val at = player.currentPosition
+        switched = name != "SD"
+        play(address, at)
+        listener.onQualities(qualities, selected)
+    }
+
+    fun isPlaying(): Boolean = player.isPlaying
+
+    private fun startTicker() {
+        val runnable = object : Runnable {
+            override fun run() {
+                listener.onTick(
+                    player.isPlaying,
+                    player.playbackState == Player.STATE_BUFFERING,
+                    player.currentPosition.coerceAtLeast(0),
+                    player.duration.coerceAtLeast(0)
+                )
+                handler.postDelayed(this, 500)
+            }
+        }
+        ticker = runnable
+        handler.post(runnable)
+    }
+
+    fun release() {
+        ticker?.let { handler.removeCallbacks(it) }
+        player.release()
+    }
+}
