@@ -46,17 +46,9 @@ class ReelA11yService : AccessibilityService() {
             AccessibilityEvent.TYPE_VIEW_SCROLLED ->
                 if (CopyGate.scrollCloses(FloatService.isRunning, onScroll != null)) onScroll?.invoke()
             AccessibilityEvent.TYPE_VIEW_CLICKED -> {
-                // Only the label of what was pressed is read, never the screen's content.
-                val text = event.text.joinToString(" ")
-                val desc = event.contentDescription?.toString().orEmpty()
-                val packageName = event.packageName?.toString()
-                // Every click is logged with what was pressed, so the phone tells us the truth.
-                android.util.Log.i(
-                    "BarqA11y",
-                    "click pkg=" + packageName + " text=[" + text + "] desc=[" + desc + "] armed=" + FloatService.isRunning
-                )
-                // Armed, Facebook only. The label is not trusted to decide anything.
-                if (!CopyGate.shouldAct(packageName, FloatService.isRunning)) return
+                // Armed, Facebook only. Nothing is read from the event and nothing is written
+                // anywhere: which item was pressed, and in which app, stays on the phone.
+                if (!CopyGate.shouldAct(event.packageName?.toString(), FloatService.isRunning)) return
                 onCopyClick?.invoke()
             }
         }
