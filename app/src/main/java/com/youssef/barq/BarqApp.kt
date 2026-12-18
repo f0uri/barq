@@ -61,6 +61,7 @@ fun BarqApp(initial: String = "") {
     var bubbleOn by remember { mutableStateOf(FloatService.isRunning) }
     var overlayGranted by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var bubbleNote by remember { mutableStateOf("") }
+    var a11yOn by remember { mutableStateOf(ReelA11yService.isEnabled(context)) }
     // The link that already opened itself, so a paste opens once and not again on the way back.
     var autoOpened by remember { mutableStateOf("") }
     var update by remember { mutableStateOf<Update.Info?>(null) }
@@ -82,6 +83,14 @@ fun BarqApp(initial: String = "") {
             // Refused: say so, in the app's own words, instead of doing nothing.
             bubbleNote = "لم يُمنح الإذن، والأيقونة لن تظهر. يمكنك منحه من إعدادات التطبيق."
         }
+    }
+
+    // The accessibility service lives in the system settings: the row opens them and the state
+    // is read back when the app returns, so the row never claims something it did not check.
+    val a11yLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        a11yOn = ReelA11yService.isEnabled(context)
     }
 
     fun toggleBubble() {
@@ -204,6 +213,8 @@ fun BarqApp(initial: String = "") {
             bubbleOn = bubbleOn,
             bubbleNote = if (!overlayGranted) "الأيقونة العائمة تحتاج إذن الظهور فوق التطبيقات." else bubbleNote,
             onBubble = { toggleBubble() },
+            a11yOn = a11yOn,
+            onA11y = { a11yLauncher.launch(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
             onPlay = {
                 val address = Links.extract(link).orEmpty()
                 if (address.isBlank() || Links.kind(address) == LinkKind.UNKNOWN) {

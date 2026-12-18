@@ -84,6 +84,14 @@ class FloatService : Service() {
 
     private var bubble: FrameLayout? = null
     private var panel: FrameLayout? = null
+    private var panelView: InputPanel? = null
+    private var layer: PlayerLayer? = null
+    private var layerButtons: FrameLayout? = null
+    private var layerFrame: Frame? = null
+    private var layerParams: WindowManager.LayoutParams? = null
+    private var focusProbe: View? = null
+    private var layerShown = false
+    private var lastAuto: String = ""
     private var window: FrameLayout? = null
     private var chrome: Chrome? = null
     private var playerView: PlayerView? = null
@@ -177,6 +185,15 @@ class FloatService : Service() {
         }
         engine = PlayerEngine(this, engineListener()).also { it.attach(playerView!!) }
         showBubble()
+        handler.postDelayed(watchdog, 2_000)
+        runCatching {
+            (getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                .addPrimaryClipChangedListener(clipListener)
+        }
+        // The copy item in Facebook's share sheet: the accessibility service hears the click on
+        // it, and that is the moment the clipboard is read. No polling, no stolen focus every
+        // few seconds.
+        ReelA11yService.onCopyClick = { copyTapped() }
         isRunning = true
     }
 
@@ -184,15 +201,69 @@ class FloatService : Service() {
         when (intent?.action) {
             ACTION_TOGGLE -> engine?.toggle()
             ACTION_STOP -> closeAll()
+            null -> if (bubble == null && panel == null && window == null) showBubble()
         }
-        return START_NOT_STICKY
+        // Sticky: if the system kills the process, it starts the service again with a null intent,
+        // and the icon comes back with it. The notification is the service's own sign of life.
+        return START_STICKY
+    }
+
+    /**
+     * The task was swiped away. The icon is not the activity's: it stays, and if the system took
+     * the windows down with the process, the next start puts it back.
+     */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (bubble == null && panel == null && window == null) showBubble()
+        super.onTaskRemoved(rootIntent)
+    }
+
+    /** Every two seconds: if nothing is attached and the service is alive, put the icon back. */
+    /**
+     * A copy in any app is the trigger: the service watches the clipboard while it runs, and the
+     * first reel link that lands there opens the player by itself.
+     *
+     * Android 10 and later restrict the clipboard to the focused app, and an overlay is not a
+     * guarantee. So this is not assumed to work: every read is logged with what it found, and the
+     * log line is the proof of whether the system let it through on this phone.
+     */
+    private val clipListener = android.content.ClipboardManager.OnPrimaryClipChangedListener {
+        val clip = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        val text = clip?.primaryClip?.takeIf { it.itemCount > 0 }
+            ?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        val address = Links.extract(text)?.takeIf { CopyGate.isReelLink(it) }
+        android.util.Log.i(
+            "BarqClip",
+            "clipboard changed: readable=${text.isNotEmpty()} reel=${address ?: "none"}"
+        )
+        if (address == null) return@OnPrimaryClipChangedListener
+        if (address == lastAuto) {
+            android.util.Log.i("BarqClip", "same link again, ignored: $address")
+            return@OnPrimaryClipChangedListener
+        }
+        lastAuto = address
+        handler.post {
+            if (layer == null) showLayer(address) else startResolveInLayer(address)
+        }
+    }
+
+    private val watchdog = object : Runnable {
+        override fun run() {
+            // Not while the layer is open: the icon is meant to be gone then.
+            if (bubble == null && panel == null && window == null && layer == null) showBubble()
+            handler.postDelayed(this, 2_000)
+        }
     }
 
     override fun onDestroy() {
+        runCatching {
+            (getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                .removePrimaryClipChangedListener(clipListener)
+        }
+        ReelA11yService.onCopyClick = null
         super.onDestroy()
         isRunning = false
         handler.removeCallbacksAndMessages(null)
-        remove(bubble)
+        removeBubble()
         remove(panel)
         remove(window)
         engine?.release()
@@ -294,7 +365,7 @@ class FloatService : Service() {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (moved) snapBubble(size) else showInput()
+                    if (moved) snapBubble(size) else showLayer()
                     true
                 }
                 else -> false
@@ -322,225 +393,431 @@ class FloatService : Service() {
         animator.start()
     }
 
-    // ---------------------------------------------------------------- input panel
+    // ---------------------------------------------------------------- the layer over the reel
 
-    private fun showInput() {
-        remove(bubble)
-        if (panel != null) return
-
-        val root = FrameLayout(this).apply {
-            setBackgroundColor(0xB3000000.toInt())
-            setOnClickListener { closePanel() }
+    /**
+     * A tap on the icon: the layer opens over the reel's own rectangle.
+     *
+     * The window is focusable for the first moment only, because Android 10 and later hand the
+     * clipboard to the focused window and to nobody else. The read happens, then the focus is
+     * dropped so the app underneath keeps behaving. If the clipboard holds no reel link, the
+     * manual panel opens instead, so a tap never does nothing.
+     */
+    private fun showLayer(auto: String? = null) {
+        removeBubble()
+        if (layer != null) return
+        if (!canOverlay()) {
+            showBubble()
+            return
         }
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            background = GradientDrawable().apply {
-                cornerRadius = dp(22).toFloat()
-                setColor(0xFF141B2E.toInt())
-                setStroke(dp(1), 0xFF26314A.toInt())
+
+        val view = PlayerLayer(
+            context = this,
+            onClose = { closeLayer() },
+            onRetry = { readClipboardAndPlay() },
+            onTapVideo = {
+                engine?.toggle()
+                layer?.flash(engine?.isPlaying() == true)
+            },
+            onSwipeDismiss = { closeLayer() }
+        )
+        view.fullBleed()
+        view.showClose(false)
+        view.guides(prefs.getBoolean("guides", true))
+
+        // The reel's video rectangle: the usable area minus the strip its own buttons sit in.
+        // The strip is left uncovered, so those buttons stay visible and tappable.
+        // Measured off his 720x1612 reel screen: the tabs above the video, the caption and the
+        // bar below it, and the strip the reel's own buttons sit in. All three are stored in dp
+        // so they can be corrected without a rebuild.
+        // The reel rectangle: the caption and the reel's own buttons stay uncovered below and to
+        // the side, so they are still visible and still Facebook's.
+        // His own numbers: the top and bottom pads are right as they are (they land at y=230 and
+        // y=1440 on his phone), and the strip is gone, so the video reaches the left edge and
+        // Facebook's buttons are covered too.
+        val strip = dp(prefs.getInt("rail", 0))
+        val padTop = dp(prefs.getInt("padTop", 88))
+        // 124dp at the bottom: 104dp landed 40px too low on his phone, so the extra 20dp brings
+        // the bottom edge to where he wants it, with the page's name and caption uncovered.
+        val padBottom = dp(prefs.getInt("padBottom", 124))
+        val frame = OverlayGeometry.videoArea(screenW, screenH, padTop, padBottom, strip)
+        android.util.Log.i(
+            "BarqGeom",
+            "screen=" + screenW + "x" + screenH + " density=" + density +
+                " statusInset=" + topInset() + " navInset=" + bottomInset() +
+                " strip=" + strip + " frame=" + frame
+        )
+        val params = baseParams(frame.width, frame.height).apply {
+            x = frame.x
+            y = frame.y
+            // No touch at all: the very first swipe is Facebook's, not ours. The focus is still
+            // there for the clipboard read on the tap path, and it is dropped right after.
+            flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            // Opaque: a translucent window composites the surface with the window alpha, and the
+            // picture came out dark. Nothing behind this window is meant to show through it.
+            format = PixelFormat.OPAQUE
+            // Absolute display coordinates: without this the window is inset by the status bar
+            // and y=176 lands at 230 on screen, which is exactly what he measured.
+            if (Build.VERSION.SDK_INT >= 28) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
-            elevation = dp(12).toFloat()
-            setPadding(dp(18), dp(14), dp(18), dp(18))
-            setOnClickListener { }
+            // Invisible until the picture is there. The window has to exist for the surface to
+            // produce a frame at all, so it is added with zero alpha instead of not at all: on
+            // screen it shows nothing until onRenderedFirstFrame flips it to 1.
+            alpha = 0f
         }
-
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        // The window is built here but NOT put on screen yet: it goes up on the first drawn
+        // frame, so there is never a black rectangle or a spinner over the reel. While it loads,
+        // the floating icon is what shows the state.
+        layer = view
+        layerFrame = frame
+        layerParams = params
+        layerShown = false
+        view.state("none")
+        addLayerWindow()
+        if (auto != null) {
+            startResolveInLayer(auto)
+        } else {
+            borrowFocusAndRead()
         }
-        header.addView(GlyphView(this).apply {
-            kind = "mark"
-            tint = 0xFFFA2D48.toInt()
-        }, LinearLayout.LayoutParams(dp(24), dp(24)))
-        header.addView(TextView(this).apply {
-            text = "مشاهدة فيديو"
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            setTextColor(0xFFE9EEF9.toInt())
-            setPadding(dp(10), 0, 0, 0)
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(FrameLayout(this).apply {
-            addView(GlyphView(this@FloatService).apply { kind = "close"; tint = 0xFF9AA7C2.toInt() },
-                FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
-            setPadding(dp(7), dp(7), dp(7), dp(7))
-            setOnClickListener { closePanel() }
-        }, LinearLayout.LayoutParams(dp(32), dp(32)))
-        card.addView(header)
+    }
 
-        val inputRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
-                setColor(0xFF1B2438.toInt())
-                setStroke(dp(1), 0xFF26314A.toInt())
+    /**
+     * The only part of the layer that takes a touch: two small circles at the top of the video.
+     *
+     * Pause and close live in their own window because the video window is deliberately
+     * untouchable. The reel's own buttons and the caption are outside both windows.
+     */
+    private fun showLayerButtons(frame: Frame) {
+        val row = layerButtons(
+            context = this,
+            onPause = { engine?.toggle() },
+            onClose = { closeLayer() }
+        )
+        val width = dp(40) * 2 + dp(8)
+        val params = baseParams(width, dp(40)).apply {
+            x = (frame.x + frame.width - width - dp(10)).coerceAtLeast(0)
+            y = frame.y + dp(10)
+            flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        }
+        val holder = FrameLayout(this).apply { addView(row) }
+        layerButtons = holder
+        runCatching { windowManager.addView(holder, params) }
+    }
+
+    /**
+     * A copy-link item was pressed in the app underneath.
+     *
+     * The clipboard is read the only way Android allows it: by a window that holds the focus. It
+     * is taken for about 150ms, the link is read, and the focus goes straight back.
+     */
+    private fun copyTapped() {
+        android.util.Log.i("BarqClip", "click in Facebook: testing the clipboard in 300ms, no focus")
+        handler.postDelayed({
+            // Step one: read it without taking the focus. If this works, nothing else is needed.
+            val plain = clipboardText()
+            val plainLink = Links.extract(plain)?.takeIf { CopyGate.isReelLink(it) }
+            android.util.Log.i(
+                "BarqClip",
+                "no focus: len=" + plain.length + " reel=" + (plainLink ?: "none")
+            )
+            if (plainLink != null) {
+                if (plainLink == lastAuto) {
+                    android.util.Log.i("BarqClip", "same link as last time, ignored")
+                    return@postDelayed
+                }
+                if (layer != null && plainLink == currentLink) {
+                    android.util.Log.i("BarqClip", "already playing this reel, nothing to do")
+                    return@postDelayed
+                }
+                lastAuto = plainLink
+                if (layer == null) showLayer(plainLink) else startResolveInLayer(plainLink)
+                return@postDelayed
             }
-            setPadding(dp(14), dp(2), dp(6), dp(2))
-        }
-        val field = EditText(this).apply {
-            hint = "رابط فيديو فيسبوك"
-            setHintTextColor(0xFF6E7B96.toInt())
-            setTextColor(0xFFE9EEF9.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            isSingleLine = true
-            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            textDirection = View.TEXT_DIRECTION_LTR
-            setText(currentLink)
-        }
-        inputRow.addView(field, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        val paste = TextView(this).apply {
-            text = "لصق"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextColor(0xFFE9EEF9.toInt())
-            setPadding(dp(12), dp(7), dp(12), dp(7))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
-                setColor(0xFF1B2438.toInt())
-                setStroke(dp(1), 0xFF26314A.toInt())
+            // Step two: it came back empty, so borrow the focus for one read.
+            if (layer == null) {
+                showLayer()
+            } else {
+                grabLayerFocus()
+                handler.postDelayed({
+                    val withFocus = clipboardText()
+                    val link = Links.extract(withFocus)?.takeIf { CopyGate.isReelLink(it) }
+                    android.util.Log.i(
+                        "BarqClip",
+                        "with focus: len=" + withFocus.length + " reel=" + (link ?: "none")
+                    )
+                    if (link != null && link != lastAuto) {
+                        lastAuto = link
+                        startResolveInLayer(link)
+                    }
+                    dropLayerFocus()
+                }, 150)
             }
-            setOnClickListener {
-                val clip = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                val text = clip.primaryClip?.getItemAt(0)?.coerceToText(this@FloatService)?.toString().orEmpty()
-                if (text.isNotBlank()) field.setText(text)
-            }
-        }
-        inputRow.addView(paste)
-        card.addView(inputRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+        }, 300)
+    }
 
-        val status = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextColor(0xFF9AA7C2.toInt())
-            visibility = View.GONE
-            setPadding(0, dp(8), 0, 0)
-        }
-        card.addView(status)
+    /** The clipboard, as the system hands it over. */
+    private fun clipboardText(): String {
+        val clip = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        return clip?.primaryClip?.takeIf { it.itemCount > 0 }
+            ?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+    }
 
-        val spinner = ProgressBar(this).apply {
-            indeterminateTintList = android.content.res.ColorStateList.valueOf(0xFFFA2D48.toInt())
-            visibility = View.GONE
-        }
-        card.addView(spinner, LinearLayout.LayoutParams(dp(26), dp(26)).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            topMargin = dp(10)
-        })
+    /** Focus, for the length of one clipboard read. */
+    private fun grabLayerFocus() {
+        val view = layer ?: return
+        val params = view.layoutParams as? WindowManager.LayoutParams ?: return
+        params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        runCatching { windowManager.updateViewLayout(view, params) }
+    }
 
-        val watch = TextView(this).apply {
-            text = "مشاهدة"
-            gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setTextColor(Color.WHITE)
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setPadding(dp(16), dp(13), dp(16), dp(13))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
-                setColor(0xFFFA2D48.toInt())
-            }
-        }
-        card.addView(watch, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
+    /** Focus is only borrowed to read the clipboard; it goes straight back to the app below. */
+    private fun dropLayerFocus() {
+        val view = layer ?: return
+        val params = view.layoutParams as? WindowManager.LayoutParams ?: return
+        params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        runCatching { windowManager.updateViewLayout(view, params) }
+    }
 
-        fun resolve(text: String) {
-            val address = Links.extract(text)
-            if (address == null || Links.kind(address) == LinkKind.UNKNOWN) {
-                status.text = "هذا ليس رابط ريل"
-                status.setTextColor(0xFFFF8A80.toInt())
-                status.visibility = View.VISIBLE
-                return
-            }
-            status.visibility = View.GONE
-            spinner.visibility = View.VISIBLE
-            watch.text = "جاري التجهيز…"
-            watch.alpha = 0.5f
-            currentLink = address
-            currentTitle = Recent.title(address)
-            Thread {
-                val result = Resolver.resolve(address)
-                handler.post {
-                    spinner.visibility = View.GONE
-                    watch.text = "مشاهدة"
-                    watch.alpha = 1f
-                    when (result) {
-                        is Resolver.Result.Ok -> {
-                            remove(panel)
-                            panel = null
-                            showWindow(result.ready)
-                        }
-                        is Resolver.Result.Fail -> {
-                            status.text = Resolver.line(result.reason)
-                            status.setTextColor(0xFFFF8A80.toInt())
-                            status.visibility = View.VISIBLE
-                        }
+    /** The clipboard, the link, the resolve: the whole point of the tap. */
+    private fun readClipboardAndPlay() {
+        if (layer == null) return
+        val clip = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        val text = clip?.primaryClip?.takeIf { it.itemCount > 0 }
+            ?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        val address = Links.extract(text)?.takeIf { CopyGate.isReelLink(it) }
+        if (address == null) {
+            // Nothing to play from the clipboard: the manual panel, not a dead tap.
+            closeLayer()
+            showInput()
+            return
+        }
+        startResolveInLayer(address)
+    }
+
+    /** Resolve, then play into the layer. The window is never reopened for a new link. */
+    private fun startResolveInLayer(address: String) {
+        currentLink = address
+        currentTitle = Recent.title(address)
+        Thread {
+            val result = Resolver.resolve(address)
+            handler.post {
+                when (result) {
+                    is Resolver.Result.Ok -> playInLayer(result.ready)
+                    is Resolver.Result.Fail -> {
+                        // No video: no window. The failure goes to the icon, not to a black box.
+                        closeLayer()
+                        notifyText(Resolver.line(result.reason))
                     }
                 }
-            }.start()
-        }
-
-        // Prefetch while he is still pasting: the resolution starts as soon as the field holds a
-        // link he could mean, and the tap then reads the five-minute cache instead of the network.
-        var prefetch: Runnable? = null
-        field.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-            override fun afterTextChanged(s: Editable?) {
-                prefetch?.let { handler.removeCallbacks(it) }
-                val address = Links.extract(s?.toString().orEmpty()) ?: return
-                if (Links.kind(address) == LinkKind.UNKNOWN) return
-                val task = Runnable {
-                    Thread { Resolver.resolve(address) }.start()
-                }
-                prefetch = task
-                handler.postDelayed(task, 350)
             }
-        })
+        }.start()
+    }
 
-        watch.setOnClickListener { resolve(field.text.toString()) }
-        field.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
-                resolve(field.text.toString())
-                true
-            } else false
+    /**
+     * The first frame is on the surface: now the window goes up, and the icon goes away.
+     *
+     * This is the whole point of waiting - the rectangle appears with a picture in it, never
+     * with a black screen or a spinner.
+     */
+    private fun addLayerWindow() {
+        val view = layer ?: return
+        val params = layerParams ?: return
+        if (view.parent != null) return
+        val added = runCatching { windowManager.addView(view, params) }.isSuccess
+        if (!added) {
+            closeLayer()
+            return
         }
+        view.post {
+            val at = IntArray(2)
+            view.getLocationOnScreen(at)
+            android.util.Log.i(
+                "BarqGeom",
+                "layer on screen: x=" + at[0] + " y=" + at[1] + " w=" + view.width + " h=" + view.height +
+                    " params x=" + (view.layoutParams as WindowManager.LayoutParams).x +
+                    " y=" + (view.layoutParams as WindowManager.LayoutParams).y
+            )
+        }
+        removeBubble()
+        layerFrame?.let { showLayerButtons(it) }
+        // A scroll in the app underneath closes the layer: our window never sees the swipe.
+        ReelA11yService.onScroll = { if (layer != null) closeLayer() }
+        // If no frame arrives, nothing is left hanging invisibly: the layer is dropped and the
+        // reason goes to the icon.
+        handler.postDelayed({
+            if (layer != null && layerShown.not()) {
+                android.util.Log.i("BarqPlay", "no first frame in 6s, dropping the layer")
+                closeLayer()
+                notifyText("ما قدرناش نشغلو الفيديو")
+            }
+        }, 6_000)
+    }
 
-        root.addView(card, FrameLayout.LayoutParams(
-            min(screenW - dp(28), dp(440)),
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.CENTER
-        ))
-        val panelFrame = OverlayGeometry.panel(screenW, screenH, topInset(), bottomInset())
-        val params = baseParams(panelFrame.width, panelFrame.height).apply {
-            x = panelFrame.x
-            y = panelFrame.y
-            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
+    /** The first frame is drawn: the window becomes visible in one step. */
+    private fun revealLayer() {
+        val view = layer ?: return
+        if (layerShown) return
+        layerShown = true
+        val params = view.layoutParams as? WindowManager.LayoutParams
+        if (params != null) {
+            params.alpha = 1f
+            runCatching { windowManager.updateViewLayout(view, params) }
+        } else {
+            view.alpha = 1f
         }
-        panel = root
+        android.util.Log.i("BarqPlay", "first frame: layer visible")
+    }
+
+    /**
+     * A 1x1 invisible window that holds the focus for one clipboard read.
+     *
+     * Android hands the clipboard to the focused window only. While the player is still loading
+     * there is no player window to focus, and nothing should be on screen either, so this borrows
+     * the focus without showing anything.
+     */
+    private fun borrowFocusAndRead() {
+        if (!canOverlay()) {
+            closeLayer()
+            return
+        }
+        val probe = View(this)
+        val params = WindowManager.LayoutParams(
+            1, 1,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+        focusProbe = probe
+        runCatching { windowManager.addView(probe, params) }
+        handler.postDelayed({
+            readClipboardAndPlay()
+            remove(focusProbe)
+            focusProbe = null
+        }, 180)
+    }
+
+    /** The player fills the layer, exactly the rectangle the layer was given. */
+    private fun playInLayer(prefetched: Resolver.Ready?) {
+        val view = layer ?: return
+        val pv = playerView ?: PlayerView(this).also { playerView = it }
+        (pv.parent as? android.view.ViewGroup)?.removeView(pv)
+        view.video.addView(
+            pv,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        // Center-crop: the video fills the rectangle it was given instead of letterboxing.
+        pv.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        // No controller, so no scrim is ever painted over the picture.
+        pv.useController = false
+        pv.setShutterBackgroundColor(Color.BLACK)
+        pv.setKeepContentOnPlayerReset(false)
+        android.util.Log.i("BarqPlay", "playing id=" + (Links.id(currentLink) ?: "?") + " link=" + currentLink)
+        val engine = this.engine ?: PlayerEngine(this, engineListener()).also { this.engine = it }
+        if (currentLink.isNotBlank()) engine.open(currentLink, prefetched)
+    }
+
+    /** X: the layer goes, the icon comes back. Nothing else is left running. */
+    private fun closeLayer() {
+        val view = layer ?: return
+        ReelA11yService.onScroll = null
+        remove(layerButtons)
+        layerButtons = null
+        engine?.pause()
+        (playerView?.parent as? android.view.ViewGroup)?.removeView(playerView)
+        remove(view)
+        layer = null
+        showBubble()
+    }
+
+    // ---------------------------------------------------------------- input panel
+
+    /**
+     * The panel, as its own view.
+     *
+     * The window is focusable on purpose. A not-focusable window cannot read the clipboard on
+     * Android 10 and later and cannot show the keyboard, which is exactly why the paste chip did
+     * nothing in 1.1.4. It is still not touch-modal, and a tap outside the card does nothing: the
+     * panel stays until he presses the X.
+     */
+    private fun showInput() {
+        removeBubble()
+        if (panel != null) return
+
+        val view = InputPanel(
+            context = this,
+            onClose = { closePanel() },
+            onSubmit = { address -> startResolve(address) }
+        )
+        panelView = view
+
+        val frame = OverlayGeometry.panel(screenW, screenH, topInset(), bottomInset())
+        val params = baseParams(frame.width, frame.height).apply {
+            x = frame.x
+            y = frame.y
+            flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        }
+        panel = view
         if (!canOverlay()) {
             closePanel()
             return
         }
-        runCatching { windowManager.addView(root, params) }
+        runCatching { windowManager.addView(view, params) }
+        view.focusField()
 
-        field.requestFocus()
         handler.postDelayed({
-            val clip = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            val text = clip.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
-            if (field.text.isNullOrBlank() && text.contains("facebook.com")) field.setText(text)
-            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-            imm.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+            if (view.field.text.isNullOrBlank()) {
+                val clip = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                val text = clip?.primaryClip?.takeIf { it.itemCount > 0 }
+                    ?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+                if (text.contains("facebook.com") || text.contains("instagram.com")) {
+                    val address = Links.extract(text)
+                    if (address != null && Links.kind(address) != LinkKind.UNKNOWN) view.fill(address)
+                }
+            }
         }, 250)
+    }
+
+    /** Resolution, from the panel: the panel stays up with its spinner until the result. */
+    private fun startResolve(address: String) {
+        currentLink = address
+        currentTitle = Recent.title(address)
+        panelView?.busy(true)
+        Thread {
+            val result = Resolver.resolve(address)
+            handler.post {
+                panelView?.busy(false)
+                when (result) {
+                    is Resolver.Result.Ok -> {
+                        remove(panel)
+                        panel = null
+                        panelView = null
+                        showWindow(result.ready)
+                    }
+                    is Resolver.Result.Fail -> panelView?.setStatus(Resolver.line(result.reason), true)
+                }
+            }
+        }.start()
     }
 
     private fun closePanel() {
         remove(panel)
         panel = null
+        panelView = null
         showBubble()
     }
 
     // ---------------------------------------------------------------- floating player window
 
     private fun showWindow(prefetched: Resolver.Ready?) {
-        remove(bubble)
+        removeBubble()
         remove(panel)
         if (window != null) return
 
@@ -777,6 +1054,10 @@ class FloatService : Service() {
             chrome?.showTiming(line)
         }
 
+        override fun onFirstFrame() {
+            handler.post { revealLayer() }
+        }
+
         override fun onFailure(message: String) {
             failure = message
             chrome?.showError(message)
@@ -802,6 +1083,8 @@ class FloatService : Service() {
     }
 
     private fun closeAll() {
+        remove(layer)
+        layer = null
         remove(window)
         window = null
         chrome = null
@@ -819,7 +1102,12 @@ class FloatService : Service() {
 
     private fun startForegroundCompat(notification: Notification) {
         if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            )
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
@@ -892,6 +1180,12 @@ class FloatService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
         }
+
+    /** Taking the icon down must also forget it, or showBubble() thinks it is still up. */
+    private fun removeBubble() {
+        remove(bubble)
+        bubble = null
+    }
 
     private fun remove(view: View?) {
         if (view == null) return

@@ -60,6 +60,54 @@ object OverlayGeometry {
         return Frame(x, desiredY.coerceIn(minY, maxY), size, size)
     }
 
+    /**
+     * The reel's video, minus the strip its own action buttons live in.
+     *
+     * The window is the video and nothing else, so the strip is not ours at all: Facebook's own
+     * like/comment/share buttons stay uncovered, visible and tappable. In Arabic the reel puts
+     * that strip on the left, which is the end side, so it is cut from the left edge.
+     *
+     * The top and bottom pads are the reel's own chrome above and below the video - the tabs at
+     * the top, the caption and the bar at the bottom - measured off a 720x1612 reel screen and
+     * stored in dp so they can be corrected without a rebuild.
+     */
+    /**
+     * The same rectangle, but as a share of the real screen height.
+     *
+     * dp values came out at 230 and 1440 on his phone where 176 and 1404 were asked for: the
+     * display does not report the density the layout assumed. A fraction of the actual screen
+     * height cannot drift that way - 170 of 1612 is 10.55%, and 212 is 13.15%, on any phone.
+     */
+    fun videoAreaByFraction(
+        screenW: Int,
+        screenH: Int,
+        topFraction: Float,
+        bottomFraction: Float,
+        strip: Int
+    ): Frame {
+        val top = (screenH * topFraction).toInt().coerceIn(0, (screenH / 2).coerceAtLeast(0))
+        val bottom = (screenH * bottomFraction).toInt().coerceIn(0, (screenH - top - 1).coerceAtLeast(0))
+        return videoArea(screenW, screenH, top, bottom, strip)
+    }
+
+    fun videoArea(
+        screenW: Int,
+        screenH: Int,
+        padTop: Int,
+        padBottom: Int,
+        strip: Int
+    ): Frame {
+        val safeStrip = strip.coerceIn(0, (screenW / 2).coerceAtLeast(0))
+        val top = padTop.coerceIn(0, (screenH / 2).coerceAtLeast(0))
+        val bottom = padBottom.coerceIn(0, (screenH - top - 1).coerceAtLeast(0))
+        return Frame(
+            x = safeStrip,
+            y = top,
+            width = (screenW - safeStrip).coerceAtLeast(1),
+            height = (screenH - top - bottom).coerceAtLeast(1)
+        )
+    }
+
     /** The input panel: full width, between the bars, so its card is never behind them. */
     fun panel(screenW: Int, screenH: Int, topInset: Int, bottomInset: Int): Frame =
         Frame(0, topInset, screenW, contentHeight(screenH, topInset, bottomInset))

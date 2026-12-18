@@ -36,6 +36,9 @@ class PlayerEngine(
 
         /** The numbers, when the first frame took long enough to explain itself. */
         fun onTiming(line: String)
+
+        /** The picture is actually on screen: the first frame has been drawn. */
+        fun onFirstFrame() {}
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -73,6 +76,7 @@ class PlayerEngine(
             }
 
             override fun onRenderedFirstFrame() {
+                listener.onFirstFrame()
                 Timing.mark("frame")
                 Timing.log()
                 val total = Timing.between("start", "frame")
@@ -139,11 +143,12 @@ class PlayerEngine(
         hd = ready.hd
         hls = ready.hls
         buildQualities()
-        // The high address is what plays; the resolver's own output is untouched. Its group is
-        // walked one address at a time when one of them fails.
-        val high = listOf(hd, hd.let { Extract.twin(it) ?: "" }).filter { it.isNotBlank() }.distinct()
+        // SD plays first: it is the address that starts fastest, and the picture is on screen
+        // while the rest is still being decided. HD and its zero-rated twin come next, HLS last.
+        // Every step is walked one address at a time when the one before it fails.
         val standard = listOf(sd).filter { it.isNotBlank() }
-        chain = (high + standard).ifEmpty { listOf(hls).filter { it.isNotBlank() } }
+        val high = listOf(hd, hd.let { Extract.twin(it) ?: "" }).filter { it.isNotBlank() }.distinct()
+        chain = (standard + high).ifEmpty { listOf(hls).filter { it.isNotBlank() } }
         chainIndex = 0
         val first = chain.firstOrNull().orEmpty()
         if (first.isBlank()) {
@@ -204,6 +209,11 @@ class PlayerEngine(
                 }
             }
         }
+    }
+
+    /** X on the layer: the sound stops with the window. */
+    fun pause() {
+        if (player.isPlaying) player.pause()
     }
 
     fun toggle() {

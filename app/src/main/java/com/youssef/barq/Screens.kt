@@ -78,6 +78,8 @@ fun HomeScreen(
     onLink: (String) -> Unit,
     onPlay: () -> Unit,
     bubbleOn: Boolean = false,
+    a11yOn: Boolean = false,
+    onA11y: () -> Unit = {},
     bubbleNote: String = "",
     onBubble: () -> Unit = {}
 ) {
@@ -328,6 +330,62 @@ fun HomeScreen(
                             .background(Color(0xFFFFFFFF))
                     )
                 }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // ---- accessibility: the one permission that makes the reel's own copy item a
+            // trigger, and the first scroll close the player. Its state is shown, not implied.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Tokens.Surface)
+                    .border(1.dp, Tokens.Stroke, RoundedCornerShape(18.dp))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { onA11y() }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(if (a11yOn) Tokens.Accent else Tokens.Surface2),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("↕", fontSize = 15.sp, color = if (a11yOn) Tokens.OnAccent else Tokens.Text2)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "إمكانية الوصول",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = PlexArabic,
+                        color = Tokens.Text
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = if (a11yOn) "مفعّلة · النسخ والسكرول كيتعرفو عليهم" else "غير مفعّلة · بلاها النسخ التلقائي ما كيخدمش",
+                        fontSize = 11.5.sp,
+                        fontFamily = PlexArabic,
+                        color = Tokens.Text2
+                    )
+                }
+                Text(
+                    text = if (a11yOn) "مفعّلة" else "فعّل",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = PlexArabic,
+                    color = if (a11yOn) Tokens.Accent else Tokens.Text,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Tokens.Surface2)
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                )
             }
 
             Spacer(Modifier.height(18.dp))

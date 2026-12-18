@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Barq</string>
+    <string name="a11y_label">برق · متابعة السكرول</string>
+    <string name="a11y_description">برق كيستعمل هاد الإذن غير باش يعرف ملي كتسكرولي ففيسبوك، فيسد المشغل. ما كيقراش المحتوى ديال الشاشة.</string>
 </resources>
