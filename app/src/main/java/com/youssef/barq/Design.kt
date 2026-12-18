@@ -2,7 +2,7 @@ package com.youssef.barq
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -12,19 +12,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 /**
- * The tokens, and nothing else.
+ * The tokens.
  *
- * The interface is a placeholder until his reference arrives: what is fixed here is only what the
- * engine and the skeleton need - the accent, the type family and the ground - so that swapping in
- * the real design is a change of one file, not a rewrite.
+ * The neutrals are the spec's own, because the home screen is being brought to that standard:
+ * a dark ground, panels a shade above it, a hairline stroke and three levels of text. The accent
+ * is برق's, which is the one substitution the brief allows.
  */
 object Tokens {
     val Accent = Color(0xFFFA2D48)
-    val Ink = Color(0xFF0A0A0A)
-    val Muted = Color(0xFF8A8A8E)
-    val Ground = Color(0xFFF2F2F7)
-    val Panel = Color(0xFFFFFFFF)
-    val Line = Color(0xFFE6E6EB)
+    val OnAccent = Color(0xFFFFFFFF)
+    val Ground = Color(0xFF0B1020)
+    val Surface = Color(0xFF141B2E)
+    val Surface2 = Color(0xFF1B2438)
+    val Stroke = Color(0xFF26314A)
+    val Text = Color(0xFFE9EEF9)
+    val Text2 = Color(0xFF9AA7C2)
+    val Text3 = Color(0xFF6E7B96)
+    val Error = Color(0xFFFF8A80)
 }
 
 val PlexArabic = FontFamily(
@@ -35,23 +39,24 @@ val PlexArabic = FontFamily(
 )
 
 private val BarqType = Typography(
-    headlineMedium = TextStyle(fontFamily = PlexArabic, fontWeight = FontWeight.SemiBold, fontSize = 26.sp),
-    titleMedium = TextStyle(fontFamily = PlexArabic, fontWeight = FontWeight.Medium, fontSize = 16.sp),
-    bodyMedium = TextStyle(fontFamily = PlexArabic, fontWeight = FontWeight.Normal, fontSize = 14.sp),
+    headlineMedium = TextStyle(fontFamily = PlexArabic, fontWeight = FontWeight.Bold, fontSize = 24.sp),
+    titleMedium = TextStyle(fontFamily = PlexArabic, fontWeight = FontWeight.Bold, fontSize = 16.sp),
+    bodyMedium = TextStyle(fontFamily = PlexArabic, fontWeight = FontWeight.Normal, fontSize = 13.sp),
     labelSmall = TextStyle(fontFamily = PlexArabic, fontWeight = FontWeight.Normal, fontSize = 12.sp)
 )
 
 @Composable
 fun BarqTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = lightColorScheme(
+        colorScheme = darkColorScheme(
             primary = Tokens.Accent,
             background = Tokens.Ground,
-            surface = Tokens.Panel,
-            onBackground = Tokens.Ink,
-            onSurface = Tokens.Ink,
-            surfaceVariant = Tokens.Ground,
-            onSurfaceVariant = Tokens.Muted
+            surface = Tokens.Surface,
+            onBackground = Tokens.Text,
+            onSurface = Tokens.Text,
+            surfaceVariant = Tokens.Surface2,
+            onSurfaceVariant = Tokens.Text2,
+            error = Tokens.Error
         ),
         typography = BarqType,
         content = content
