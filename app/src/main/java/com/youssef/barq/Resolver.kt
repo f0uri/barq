@@ -67,7 +67,6 @@ object Resolver {
      * why, and the screen says it in its own words.
      */
     fun resolve(link: String): Result {
-        Timing.reset()
         val address = Links.extract(link) ?: return Result.Fail(Reason.NOT_A_REEL)
         if (Links.kind(address) == LinkKind.UNKNOWN) return Result.Fail(Reason.NOT_A_REEL)
         // A fb.watch link carries no id of its own; its address is the key, and the redirect
@@ -77,15 +76,12 @@ object Resolver {
         var sawPage = false
         repeat(ATTEMPTS) { attempt ->
             val html = Fetcher.page(address)
-            Timing.mark("page")
             if (html != null && html.isNotBlank()) {
                 sawPage = true
                 val found = Extract.parse(html)
                 if (!found.empty) {
                     val ready = best(id, found)
                     if (ready != null) {
-                        Timing.mark("ready")
-                        Timing.log()
                         remember(ready)
                         return Result.Ok(ready)
                     }
@@ -105,8 +101,6 @@ object Resolver {
                 if (!found.empty) {
                     val ready = best(id, found)
                     if (ready != null) {
-                        Timing.mark("ready")
-                        Timing.log()
                         remember(ready)
                         return Result.Ok(ready)
                     }
@@ -125,29 +119,18 @@ object Resolver {
      * to fail on.
      */
     private fun best(id: String, found: Found): Ready? {
-        // He wants the best picture, so the high address is what plays. Its zero-rated twin is
-        // probed first, then the high address on the normal host, and the standard address only
-        // when the high one does not answer at all. Two probes at most, two seconds each.
+        val sdTwin = Extract.twin(found.sd)?.takeIf { Fetcher.answers(it) }
         val hdTwin = Extract.twin(found.hd)?.takeIf { Fetcher.answers(it) }
-        Timing.mark("probe-hd-twin")
-        val hd = when {
-            hdTwin != null -> hdTwin
-            found.hd.isNotBlank() && Fetcher.answers(found.hd) -> found.hd
-            else -> ""
-        }
-        val sdTwin = if (hd.isBlank()) Extract.twin(found.sd)?.takeIf { Fetcher.answers(it) } else null
-        val sd = when {
-            sdTwin != null -> sdTwin
-            hd.isNotBlank() -> found.sd
-            found.sd.isNotBlank() && Fetcher.answers(found.sd) -> found.sd
-            else -> ""
-        }
-        Timing.mark("probe")
-        val hls = found.hls
-        val dash = found.dash
-        val first = hd.ifBlank { sd.ifBlank { hls.ifBlank { dash } } }
+        val zeroRated = sdTwin != null || hdTwin != null
+
+        val sd = sdTwin ?: found.sd.takeIf { it.isNotBlank() && Fetcher.answers(it) }.orEmpty()
+        val hd = hdTwin ?: found.hd.takeIf { it.isNotBlank() && Fetcher.answers(it) }.orEmpty()
+        val hls = found.hls.takeIf { it.isNotBlank() }.orEmpty()
+        val dash = found.dash.takeIf { it.isNotBlank() }.orEmpty()
+
+        val first = sd.ifBlank { hd.ifBlank { hls.ifBlank { dash } } }
         if (first.isBlank()) return null
-        return Ready(id = id, sd = sd, hd = hd, hls = hls, zeroRated = hdTwin != null || sdTwin != null, at = System.currentTimeMillis())
+        return Ready(id = id, sd = sd, hd = hd, hls = hls, zeroRated = zeroRated, at = System.currentTimeMillis())
     }
 
     /** The line the screen shows for a refusal, in the app's own words. */
