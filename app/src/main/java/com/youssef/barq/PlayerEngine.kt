@@ -48,6 +48,9 @@ class PlayerEngine(
     private var link = ""
     private var refetched = false
     private var qualities: List<String> = emptyList()
+    // The addresses to walk when one fails: the high group first, the standard group next.
+    private var chain: List<String> = emptyList()
+    private var chainIndex = 0
     private var selected = 0
     private var ticker: Runnable? = null
 
@@ -75,8 +78,7 @@ class PlayerEngine(
                 val total = Timing.between("start", "frame")
                 if (total > 2_000) {
                     listener.onTiming(
-                        "الصفحة " + seconds(Timing.between("start", "page")) +
-                            " · probe " + seconds(Timing.between("page", "probe")) +
+                        "التجهيز " + seconds(Timing.between("resolve-start", "resolve-end")) +
                             " · أول صورة " + seconds(total)
                     )
                 }
@@ -119,7 +121,10 @@ class PlayerEngine(
         }
         listener.onTick(false, true, 0, 0)
         scope.launch {
+            Timing.reset()
+            Timing.mark("resolve-start")
             val result = Resolver.resolve(link)
+            Timing.mark("resolve-end")
             withContext(Dispatchers.Main) {
                 when (result) {
                     is Resolver.Result.Ok -> adopt(result.ready)
@@ -134,7 +139,13 @@ class PlayerEngine(
         hd = ready.hd
         hls = ready.hls
         buildQualities()
-        val first = sd.ifBlank { hd.ifBlank { hls } }
+        // The high address is what plays; the resolver's own output is untouched. Its group is
+        // walked one address at a time when one of them fails.
+        val high = listOf(hd, hd.let { Extract.twin(it) ?: "" }).filter { it.isNotBlank() }.distinct()
+        val standard = listOf(sd).filter { it.isNotBlank() }
+        chain = (high + standard).ifEmpty { listOf(hls).filter { it.isNotBlank() } }
+        chainIndex = 0
+        val first = chain.firstOrNull().orEmpty()
         if (first.isBlank()) {
             listener.onFailure("لم نجد فيديو في هذا الرابط")
             return
@@ -164,7 +175,15 @@ class PlayerEngine(
 
     /** One refetch, then the error is the caller's to show. */
     private fun retryOnce(error: PlaybackException) {
+        // A dead address is dropped, then the next one in the same group plays: no dialog, no tap.
         if (id.isNotBlank()) Resolver.drop(id)
+        if (chainIndex + 1 < chain.size) {
+            chainIndex++
+            val next = chain[chainIndex]
+            val at = player.currentPosition.coerceAtLeast(0)
+            play(next, at)
+            return
+        }
         if (refetched) {
             listener.onFailure("تعذّر تشغيل هذا الفيديو · " + Timing.summary())
             return
@@ -172,15 +191,14 @@ class PlayerEngine(
         refetched = true
         listener.onTick(false, true, 0, 0)
         scope.launch {
+            Timing.reset()
+            Timing.mark("resolve-start")
             val result = Resolver.resolve(link)
+            Timing.mark("resolve-end")
             withContext(Dispatchers.Main) {
                 when (result) {
                     is Resolver.Result.Ok -> {
-                        sd = result.ready.sd
-                        hd = result.ready.hd
-                        hls = result.ready.hls
-                        buildQualities()
-                        play(sd.ifBlank { hd.ifBlank { hls } }, 0)
+                        adopt(result.ready)
                     }
                     is Resolver.Result.Fail -> listener.onFailure(Resolver.line(result.reason) + " · " + Timing.summary())
                 }

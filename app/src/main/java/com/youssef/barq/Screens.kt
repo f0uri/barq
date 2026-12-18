@@ -54,6 +54,7 @@ fun HomeScreen(
     onLink: (String) -> Unit,
     onPlay: () -> Unit,
     bubbleOn: Boolean = false,
+    bubbleNote: String = "",
     onBubble: () -> Unit = {}
 ) {
     Column(

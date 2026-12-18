@@ -168,6 +168,14 @@ class FloatService : Service() {
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         prefs = getSharedPreferences("barq_float", Context.MODE_PRIVATE)
         startForegroundCompat(buildNotification())
+        // Built once, controller off, black shutter: no controller inflation and no surface
+        // flash on the play path.
+        playerView = PlayerView(this).apply {
+            useController = false
+            resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+            setShutterBackgroundColor(Color.BLACK)
+        }
+        engine = PlayerEngine(this, engineListener()).also { it.attach(playerView!!) }
         showBubble()
         isRunning = true
     }
@@ -231,10 +239,19 @@ class FloatService : Service() {
         bubbleX = bubbleX.coerceIn(0, (screenW - size).coerceAtLeast(0))
         bubbleY = clampY(bubbleY, size)
 
-        val params = baseParams(size, size).apply { x = bubbleX; y = bubbleY }
+        val frame = OverlayGeometry.bubble(screenW, screenH, size, bubbleX, bubbleY, topInset(), bottomInset(), dp(24))
+        bubbleX = frame.x
+        bubbleY = frame.y
+        val params = baseParams(frame.width, frame.height).apply { x = frame.x; y = frame.y }
         view.setOnTouchListener(bubbleTouch(size))
         bubble = view
         if (!canOverlay()) {
+            // Visible even when notifications are not granted: a toast needs no permission.
+            android.widget.Toast.makeText(
+                this,
+                "برق يحتاج إذن الظهور فوق التطبيقات لعرض الأيقونة",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
             notifyText("تعذّر عرض الأيقونة: تحقّق من إذن الظهور فوق التطبيقات")
             stopSelf()
             return
@@ -491,10 +508,12 @@ class FloatService : Service() {
             FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.CENTER
         ))
-        val params = baseParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT
-        ).apply { softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN }
+        val panelFrame = OverlayGeometry.panel(screenW, screenH, topInset(), bottomInset())
+        val params = baseParams(panelFrame.width, panelFrame.height).apply {
+            x = panelFrame.x
+            y = panelFrame.y
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
+        }
         panel = root
         if (!canOverlay()) {
             closePanel()
@@ -533,21 +552,18 @@ class FloatService : Service() {
             elevation = dp(10).toFloat()
             clipToOutline = true
         }
-        val view = PlayerView(this)
         val built = Chrome(this, big = false, cb = chromeCallbacks())
         chrome = built
+        val view = playerView ?: PlayerView(this).also { playerView = it }
         container.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         container.addView(built, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        playerView = view
-
         val engine = this.engine ?: PlayerEngine(this, engineListener()).also { this.engine = it }
-        engine.attach(view)
         built.bind(currentTitle, emptyList(), 0)
         built.applyAdaptive(windowWidth, false)
 
         windowWidth = prefs.getInt("ww", min(dp(290), screenW - dp(24))).coerceIn(dp(170), screenW)
         windowX = prefs.getInt("wx", dp(12))
-        windowY = clampY(prefs.getInt("wy", dp(120)), windowWidth * 9 / 16)
+        windowY = prefs.getInt("wy", dp(120))
         window = container
         applyWindowLayout()
         container.setOnTouchListener(windowTouch(container))
@@ -556,30 +572,43 @@ class FloatService : Service() {
         if (currentLink.isNotBlank()) engine.open(currentLink, prefetched)
     }
 
+    /**
+     * The player window's rectangle, in both states.
+     *
+     * Full screen is not MATCH_PARENT at y = 0 any more: it is the space between the status bar
+     * and the navigation bar, from the same function the floating state uses. Nothing in this
+     * class sets a height of its own.
+     */
     private fun applyWindowLayout() {
         val view = window ?: return
-        val params = (view.layoutParams as? WindowManager.LayoutParams) ?: baseParams(windowWidth, windowWidth * 9 / 16)
-        if (fullscreen) {
-            params.width = WindowManager.LayoutParams.MATCH_PARENT
-            params.height = WindowManager.LayoutParams.MATCH_PARENT
-            params.x = 0
-            params.y = 0
-            (view.background as? GradientDrawable)?.cornerRadius = 0f
-            view.elevation = 0f
+        val frame = if (fullscreen) {
+            OverlayGeometry.fullscreen(screenW, screenH, topInset(), bottomInset())
         } else {
-            params.width = windowWidth
-            params.height = windowWidth * 9 / 16
-            params.x = windowX.coerceIn(0, (screenW - windowWidth).coerceAtLeast(0))
-            params.y = clampY(windowY, params.height)
-            (view.background as? GradientDrawable)?.cornerRadius = dp(14).toFloat()
-            view.elevation = dp(10).toFloat()
+            OverlayGeometry.floating(
+                screenW, screenH, windowWidth, windowX, windowY, topInset(), bottomInset(), dp(24)
+            )
         }
+        windowX = frame.x
+        windowY = frame.y
+        if (!fullscreen) windowWidth = frame.width
+
+        val params = (view.layoutParams as? WindowManager.LayoutParams)
+            ?: baseParams(frame.width, frame.height)
+        params.width = frame.width
+        params.height = frame.height
+        params.x = frame.x
+        params.y = frame.y
+
+        (view.background as? GradientDrawable)?.cornerRadius =
+            if (fullscreen) 0f else dp(14).toFloat()
+        view.elevation = if (fullscreen) 0f else dp(10).toFloat()
+
         if (view.isAttachedToWindow) {
             runCatching { windowManager.updateViewLayout(view, params) }
         } else if (canOverlay()) {
             runCatching { windowManager.addView(view, params) }
         }
-        chrome?.applyAdaptive(if (fullscreen) screenW else windowWidth, fullscreen)
+        chrome?.applyAdaptive(if (fullscreen) frame.width else windowWidth, fullscreen)
     }
 
     private fun windowTouch(container: FrameLayout): View.OnTouchListener {
@@ -618,7 +647,9 @@ class FloatService : Service() {
                 if (!moved && hypot(dx.toDouble(), dy.toDouble()) > slop) moved = true
                 if (moved) {
                     windowX = (fromX + dx.toInt()).coerceIn(0, (screenW - windowWidth).coerceAtLeast(0))
-                    windowY = clampY(fromY + dy.toInt(), windowWidth * 9 / 16)
+                    windowY = OverlayGeometry.floating(
+                        screenW, screenH, windowWidth, windowX, fromY + dy.toInt(), topInset(), bottomInset(), dp(24)
+                    ).y
                     val params = view.layoutParams as WindowManager.LayoutParams
                     params.x = windowX
                     params.y = windowY
@@ -668,7 +699,9 @@ class FloatService : Service() {
         val delta = target - windowWidth
         windowWidth = target
         windowX = (windowX - delta / 2).coerceIn(0, (screenW - windowWidth).coerceAtLeast(0))
-        windowY = clampY(windowY - (delta * 9 / 16) / 2, windowWidth * 9 / 16)
+        windowY = OverlayGeometry.floating(
+            screenW, screenH, windowWidth, windowX, windowY - (delta * 9 / 16) / 2, topInset(), bottomInset(), dp(24)
+        ).y
         applyWindowLayout()
     }
 
