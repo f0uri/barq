@@ -2,6 +2,10 @@ package com.youssef.barq
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -54,8 +58,54 @@ fun BarqApp(initial: String = "") {
     var reason by remember { mutableStateOf("") }
     var ready by remember { mutableStateOf<Resolver.Ready?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
+    var bubbleOn by remember { mutableStateOf(FloatService.isRunning) }
+    var overlayGranted by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var bubbleNote by remember { mutableStateOf("") }
+    // The link that already opened itself, so a paste opens once and not again on the way back.
+    var autoOpened by remember { mutableStateOf("") }
     var update by remember { mutableStateOf<Update.Info?>(null) }
     var updateProgress by remember { mutableStateOf(-1) }
+
+    val notifications = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
+    val overlayLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        overlayGranted = Settings.canDrawOverlays(context)
+        if (overlayGranted) {
+            bubbleNote = ""
+            FloatService.start(context)
+            bubbleOn = true
+        } else {
+            // Refused: say so, in the app's own words, instead of doing nothing.
+            bubbleNote = "لم يُمنح الإذن، والأيقونة لن تظهر. يمكنك منحه من إعدادات التطبيق."
+        }
+    }
+
+    fun toggleBubble() {
+        if (FloatService.isRunning) {
+            FloatService.stop(context)
+            bubbleOn = false
+            return
+        }
+        if (!Settings.canDrawOverlays(context)) {
+            // The permission lives in the system settings, not in a dialog: the gate is the
+            // intent, and the toggle is applied when it comes back granted.
+            overlayGranted = false
+            bubbleNote = "الأيقونة العائمة تحتاج إذن الظهور فوق التطبيقات."
+            overlayLauncher.launch(
+                Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + context.packageName)
+                )
+            )
+            return
+        }
+        FloatService.start(context)
+        bubbleOn = true
+    }
 
     fun openPlayer(address: String) {
         val id = Links.id(address) ?: address
@@ -70,6 +120,19 @@ fun BarqApp(initial: String = "") {
                 .putExtra(PlayerActivity.EXTRA_HLS, resolved?.hls.orEmpty())
                 .putExtra(PlayerActivity.EXTRA_ZERO, resolved?.zeroRated ?: false)
         )
+    }
+
+    /**
+     * Paste and it plays: a valid reel link resolves on its own and the player opens the moment
+     * there is an address. It fires once per link, and never again while that link is the one the
+     * player was opened for; the play button stays for a replay or a retry.
+     */
+    fun autoPlay(address: String) {
+        if (address.isBlank()) return
+        if (address == autoOpened) return
+        autoOpened = address
+        Feedback.soft(context)
+        openPlayer(address)
     }
 
     fun resolveNow(text: String) {
@@ -93,17 +156,20 @@ fun BarqApp(initial: String = "") {
             ready = hit
             quality = if (hit.zeroRated) "بلا بيانات" else "شبكة عادية"
             phase = Phase.READY
+            autoPlay(address)
             return
         }
         phase = Phase.RESOLVING
         job = scope.launch {
-            // Long enough that typing or pasting a link does not start three resolves.
-            delay(320)
+            // Long enough that typing a link does not fire once per character, and long enough
+            // that a paste is complete before anything happens.
+            delay(600)
             when (val result = withContext(Dispatchers.IO) { Resolver.resolve(address) }) {
                 is Resolver.Result.Ok -> {
                     ready = result.ready
                     quality = if (result.ready.zeroRated) "بلا بيانات" else "شبكة عادية"
                     phase = Phase.READY
+                    autoPlay(address)
                 }
                 is Resolver.Result.Fail -> {
                     reason = Resolver.line(result.reason)
@@ -114,6 +180,12 @@ fun BarqApp(initial: String = "") {
     }
 
     LaunchedEffect(Unit) {
+        overlayGranted = Settings.canDrawOverlays(context)
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            // Without this the floating icon's notification is invisible, which is the other
+            // silent failure: the service would run and he would see nothing.
+            notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
         if (initial.isNotBlank()) resolveNow(initial)
         update = withContext(Dispatchers.IO) { Update.latest() }
             ?.takeIf { Update.isNewer(it.version, BuildConfig.VERSION_NAME) }
@@ -126,8 +198,12 @@ fun BarqApp(initial: String = "") {
             state = state,
             onLink = { text ->
                 link = text
+                if (text.isBlank()) autoOpened = ""
                 resolveNow(text)
             },
+            bubbleOn = bubbleOn,
+            bubbleNote = if (!overlayGranted) "الأيقونة العائمة تحتاج إذن الظهور فوق التطبيقات." else bubbleNote,
+            onBubble = { toggleBubble() },
             onPlay = {
                 val address = Links.extract(link).orEmpty()
                 if (address.isBlank() || Links.kind(address) == LinkKind.UNKNOWN) {
