@@ -36,8 +36,8 @@ android {
         applicationId = "com.youssef.barq"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 13
-        versionName = "1.1.5"
+        versionCode = 14
+        versionName = "1.1.6"
         resourceConfigurations += listOf("ar", "en")
     }
 
