@@ -165,6 +165,16 @@ jobs:
             exit 1
           fi
 
+      # R8 renames everything: without this file a crash report cannot be read back to a line.
+      - name: Keep the R8 mapping
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mapping-${{ steps.version.outputs.version }}
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: warn
+          retention-days: 90
+
       - name: Publish release
         if: github.ref == 'refs/heads/main'
         # Pinned: this step receives the APK and the token on every publish, so it must not

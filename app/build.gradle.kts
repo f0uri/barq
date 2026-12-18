@@ -58,8 +58,11 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // The resolver's logic is readable in the shipped APK otherwise: one decompiler and
+            // Extract.kt's key scan is in the open. R8 with the mapping kept, so a crash can
+            // still be read back to a line.
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = if (hasReleaseSigning) signingConfigs.getByName("release") else null
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
