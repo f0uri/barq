@@ -52,7 +52,9 @@ fun BarqApp(initial: String = "") {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var link by remember { mutableStateOf(initial.trim()) }
+    // Keyed on the incoming link: a second share re-opens the app with a new one, and the field
+    // must show that reel, not the one that was there before.
+    var link by remember(initial) { mutableStateOf(initial.trim()) }
     var phase by remember { mutableStateOf(Phase.IDLE) }
     var quality by remember { mutableStateOf("") }
     var reason by remember { mutableStateOf("") }

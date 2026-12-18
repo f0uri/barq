@@ -76,6 +76,8 @@ class PlayerEngine(
             }
 
             override fun onRenderedFirstFrame() {
+                // The picture is on screen now, so the sound starts with it and not before.
+                player.volume = 1f
                 listener.onFirstFrame()
                 Timing.mark("frame")
                 Timing.log()
@@ -172,6 +174,8 @@ class PlayerEngine(
         if (ms < 0) "—" else String.format(java.util.Locale.US, "%.1fs", ms / 1000.0)
 
     private fun play(address: String, from: Long) {
+        // Silent until the first frame is drawn: the sound must not run ahead of the picture.
+        player.volume = 0f
         Timing.mark("source")
         player.setMediaItem(MediaItem.fromUri(address), from)
         player.prepare()

@@ -39,6 +39,9 @@ val PlexArabic = FontFamily(
 )
 
 private val BarqType = Typography(
+    // The font at the scale level, so every style the app does not name - Button's labelLarge,
+    // TextField's bodyLarge, a Text with no style - is Plex Arabic too and not the default.
+    fontFamily = PlexArabic,
     headlineMedium = TextStyle(fontFamily = PlexArabic, fontWeight = FontWeight.Bold, fontSize = 24.sp),
     titleMedium = TextStyle(fontFamily = PlexArabic, fontWeight = FontWeight.Bold, fontSize = 16.sp),
     bodyMedium = TextStyle(fontFamily = PlexArabic, fontWeight = FontWeight.Normal, fontSize = 13.sp),

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The overlay's surface. A TextureView, not a SurfaceView: a SurfaceView inside an
+    TYPE_APPLICATION_OVERLAY window punches a hole in the window, which is why the picture came
+    out transparent and why the sound ran ahead of it while the surface was being set up.
+    A TextureView is drawn as part of the window, so it is opaque, and it follows the window.
+-->
+<androidx.media3.ui.PlayerView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/player"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/black"
+    app:surface_type="texture_view"
+    app:use_controller="false"
+    app:resize_mode="zoom"
+    app:shutter_background_color="@android:color/black" />

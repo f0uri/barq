@@ -118,6 +118,13 @@ class FloatService : Service() {
     /** The overlay permission, checked before every window is added. */
     private fun canOverlay(): Boolean = Settings.canDrawOverlays(this)
 
+    /**
+     * The overlay's player view, inflated from a layout because the surface type is an XML
+     * attribute: a TextureView, so the window is opaque and nothing shows through the picture.
+     */
+    private fun newPlayerView(): PlayerView =
+        android.view.LayoutInflater.from(this).inflate(R.layout.view_player_overlay, null) as PlayerView
+
     /** Notifications need POST_NOTIFICATIONS from API 33; a missing grant is silent, not fatal. */
     private fun canNotify(): Boolean =
         Build.VERSION.SDK_INT < 33 ||
@@ -178,11 +185,7 @@ class FloatService : Service() {
         startForegroundCompat(buildNotification())
         // Built once, controller off, black shutter: no controller inflation and no surface
         // flash on the play path.
-        playerView = PlayerView(this).apply {
-            useController = false
-            resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-            setShutterBackgroundColor(Color.BLACK)
-        }
+        playerView = newPlayerView()
         engine = PlayerEngine(this, engineListener()).also { it.attach(playerView!!) }
         showBubble()
         handler.postDelayed(watchdog, 2_000)
@@ -703,7 +706,7 @@ class FloatService : Service() {
     /** The player fills the layer, exactly the rectangle the layer was given. */
     private fun playInLayer(prefetched: Resolver.Ready?) {
         val view = layer ?: return
-        val pv = playerView ?: PlayerView(this).also { playerView = it }
+        val pv = playerView ?: newPlayerView().also { playerView = it }
         (pv.parent as? android.view.ViewGroup)?.removeView(pv)
         view.video.addView(
             pv,
@@ -831,7 +834,7 @@ class FloatService : Service() {
         }
         val built = Chrome(this, big = false, cb = chromeCallbacks())
         chrome = built
-        val view = playerView ?: PlayerView(this).also { playerView = it }
+        val view = playerView ?: newPlayerView().also { playerView = it }
         container.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         container.addView(built, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         val engine = this.engine ?: PlayerEngine(this, engineListener()).also { this.engine = it }
