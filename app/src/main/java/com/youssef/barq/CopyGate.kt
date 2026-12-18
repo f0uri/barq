@@ -30,14 +30,18 @@ object CopyGate {
         armed && packageName == FACEBOOK_PACKAGE
 
     /**
-     * The clipboard has to hold a Facebook reel link - /reel/, /reels/ or /share/v/ - or the
-     * player is not opened at all. A copied phone number, a message, a shop link: ignored.
+     * The clipboard has to hold a Facebook link, and the test is the one the paste path already
+     * uses: [Links.kind]. It used to be a second, narrower list of path shapes, and the shapes it
+     * did not know - an fb.watch short link, a /share/r/ code, the two forms a share from the
+     * Facebook app most often produces - were dropped here while the very same link pasted by
+     * hand played fine. One rule, computed in one place: what can be pasted can be copied.
+     *
+     * A copied phone number, a message, a shop link, a profile: [Links.kind] says UNKNOWN and
+     * nothing opens.
      */
     fun isReelLink(text: String?): Boolean {
         val address = Links.extract(text.orEmpty()) ?: return false
-        if (Links.kind(address) != LinkKind.FACEBOOK) return false
-        val lower = address.lowercase()
-        return lower.contains("/reel") || lower.contains("/share/v/")
+        return Links.kind(address) == LinkKind.FACEBOOK
     }
 
     /** A scroll only closes something that is open. */

@@ -7,8 +7,8 @@ import org.junit.Test
 /**
  * The four rules that keep the accessibility service on a short leash.
  *
- * Armed only, Facebook only, a real Facebook reel link only, and a scroll only closes something
- * that is already open.
+ * Armed only, Facebook only, a Facebook link the paste path accepts only, and a scroll only closes
+ * something that is already open.
  */
 class CopyGateTest {
 
@@ -27,16 +27,21 @@ class CopyGateTest {
     }
 
     @Test
-    fun onlyAFacebookReelLinkIsAccepted() {
+    fun onlyAFacebookLinkIsAccepted() {
         assertTrue(CopyGate.isReelLink("https://www.facebook.com/reel/682865820350105"))
         assertTrue(CopyGate.isReelLink("https://www.facebook.com/reels/682865820350105/"))
         assertTrue(CopyGate.isReelLink("https://www.facebook.com/share/v/1MZseinjyU/"))
-        // Everything else: a message, another site, Instagram, a plain video, nothing at all.
+        // The two shapes a share from the Facebook app most often hands over, and a video.
+        // All three play when pasted, so all three have to pass here too.
+        assertTrue(CopyGate.isReelLink("https://www.facebook.com/share/r/1MZseinjyU/"))
+        assertTrue(CopyGate.isReelLink("https://fb.watch/x1y2z3AbC/"))
+        assertTrue(CopyGate.isReelLink("https://www.facebook.com/videos/123456789"))
+        // Everything else: a message, another site, Instagram, a profile, nothing at all.
         assertFalse(CopyGate.isReelLink("hello"))
         assertFalse(CopyGate.isReelLink(""))
         assertFalse(CopyGate.isReelLink(null))
         assertFalse(CopyGate.isReelLink("https://www.instagram.com/reel/Cabc123/"))
-        assertFalse(CopyGate.isReelLink("https://www.facebook.com/videos/123456789"))
+        assertFalse(CopyGate.isReelLink("https://www.facebook.com/profile.php?id=100012345678901"))
         assertFalse(CopyGate.isReelLink("https://example.com/reel/682865820350105"))
     }
 
