@@ -25,15 +25,35 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+/**
+ * The middle of a long link, with both ends kept.
+ *
+ * A URL clipped at the end hides the reel's own id, which is the part he checks. This keeps the
+ * host at the start and the tail of the id at the end, with one ellipsis between them.
+ */
+fun middleEllipsis(text: String, head: Int, tail: Int): String {
+    val bare = text.removePrefix("https://").removePrefix("http://").removePrefix("www.")
+    if (bare.length <= head + tail + 1) return bare
+    return bare.take(head) + "…" + bare.takeLast(tail)
+}
 
 /** What the field is doing, in one value. */
 enum class Phase { IDLE, RESOLVING, READY, FAILED }
@@ -137,6 +157,8 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(Modifier.weight(1f)) {
+                        var editing by remember { mutableStateOf(false) }
+                        val focus = remember { FocusRequester() }
                         if (state.link.isEmpty()) {
                             Text(
                                 "رابط فيديو فيسبوك",
@@ -145,18 +167,46 @@ fun HomeScreen(
                                 color = Tokens.Text3
                             )
                         }
-                        BasicTextField(
-                            value = state.link,
-                            onValueChange = onLink,
-                            singleLine = true,
-                            textStyle = androidx.compose.ui.text.TextStyle(
+                        if (state.link.isNotEmpty() && !editing) {
+                            // Both ends stay readable: the host and the tail of the id.
+                            Text(
+                                text = middleEllipsis(state.link, 14, 11),
+                                style = androidx.compose.ui.text.TextStyle(
+                                    fontSize = 13.sp,
+                                    fontFamily = PlexArabic,
+                                    // A link is left-to-right even in an Arabic layout: without
+                                    // this the trailing slash jumps to the front of the line.
+                                    textDirection = TextDirection.Ltr
+                                ),
                                 color = Tokens.Text,
-                                fontSize = 13.sp,
-                                fontFamily = PlexArabic,
-                                textDirection = TextDirection.Ltr
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                                maxLines = 1,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Start,
+                                overflow = TextOverflow.Clip,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) { editing = true }
+                            )
+                        } else {
+                            BasicTextField(
+                                value = state.link,
+                                onValueChange = onLink,
+                                singleLine = true,
+                                textStyle = androidx.compose.ui.text.TextStyle(
+                                    color = Tokens.Text,
+                                    fontSize = 13.sp,
+                                    fontFamily = PlexArabic,
+                                    textDirection = TextDirection.Ltr
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(focus)
+                                    .onFocusChanged { if (!it.isFocused && state.link.isNotEmpty()) editing = false }
+                            )
+                            LaunchedEffect(editing) { if (editing) runCatching { focus.requestFocus() } }
+                        }
                     }
                     if (state.link.isNotEmpty()) {
                         Spacer(Modifier.width(8.dp))
