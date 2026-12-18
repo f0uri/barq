@@ -1,12 +1,7 @@
 package com.youssef.barq
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
@@ -21,10 +16,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The screens as they are drawn, on the JVM.
+ * The home screen as it is drawn, on the JVM, in both states of the floating icon.
  *
- * The interface is a placeholder, so this proves the frame and the type, not a design: it is here
- * so a screenshot can be taken of whatever is actually in the build without a phone.
+ * This exists because a control was reported as present while the binary never drew it. A render
+ * of the changed screen is the evidence; a compile is not.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -42,36 +37,42 @@ class ScreenshotTest {
     }
 
     @Test
-    fun theHomeScreenReady() {
+    fun theHomeScreenWithTheIconOn() {
         rule.setContent {
             Frame {
                 HomeScreen(
                     state = HomeState(
-                        link = "https://www.facebook.com/reel/682865820350105/",
+                        link = "https://www.facebook.com/share/v/1MZseinjyU/",
                         phase = Phase.READY,
                         quality = "بلا بيانات"
                     ),
                     onLink = {},
-                    onPlay = {}
+                    onPlay = {},
+                    bubbleOn = true,
+                    bubbleNote = "",
+                    onBubble = {}
                 )
             }
         }
         rule.waitForIdle()
-        rule.onRoot().captureRoboImage("build/screenshots/01_home.png")
+        rule.onRoot().captureRoboImage("build/screenshots/10_home_icon_on.png")
     }
 
     @Test
-    fun thePlayerFrame() {
+    fun theHomeScreenWhenThePermissionWasRefused() {
         rule.setContent {
             Frame {
-                PlayerScreen(
-                    state = PlayerState(title = "ريل فيسبوك", quality = "SD", zeroRated = true),
-                    onBack = {},
-                    video = { Box(Modifier.fillMaxSize().background(Color(0xFF101014))) }
+                HomeScreen(
+                    state = HomeState(link = "", phase = Phase.IDLE),
+                    onLink = {},
+                    onPlay = {},
+                    bubbleOn = false,
+                    bubbleNote = "لم يُمنح الإذن، والأيقونة لن تظهر. يمكنك منحه من إعدادات التطبيق.",
+                    onBubble = {}
                 )
             }
         }
         rule.waitForIdle()
-        rule.onRoot().captureRoboImage("build/screenshots/02_player.png")
+        rule.onRoot().captureRoboImage("build/screenshots/11_home_icon_refused.png")
     }
 }
