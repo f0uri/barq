@@ -68,6 +68,7 @@ fun BarqApp(initial: String = "") {
     var autoOpened by remember { mutableStateOf("") }
     var update by remember { mutableStateOf<Update.Info?>(null) }
     var updateProgress by remember { mutableStateOf(-1) }
+    var updateHint by remember { mutableStateOf<String?>(null) }
 
     val notifications = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -233,8 +234,17 @@ fun BarqApp(initial: String = "") {
             UpdateBanner(
                 version = info.version,
                 progress = updateProgress,
+                hint = updateHint,
                 onInstall = {
                     if (updateProgress >= 0) return@UpdateBanner
+                    // Nothing is downloaded before the phone says this app may install an APK:
+                    // otherwise the first tap ends on the blocked screen.
+                    if (!Update.canInstall(context)) {
+                        updateHint = "اسمح لبرق بتثبيت التطبيقات، ثم ارجع واضغط هنا"
+                        Update.openInstallPermission(context)
+                        return@UpdateBanner
+                    }
+                    updateHint = null
                     updateProgress = 0
                     scope.launch {
                         val file = withContext(Dispatchers.IO) {
@@ -255,7 +265,7 @@ fun BarqApp(initial: String = "") {
 
 /** The update row: green when there is a new build, with the download's own progress on it. */
 @Composable
-private fun UpdateBanner(version: String, progress: Int, onInstall: () -> Unit) {
+private fun UpdateBanner(version: String, progress: Int, hint: String?, onInstall: () -> Unit) {
     val green = Color(0xFF34C759)
     Box(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -274,7 +284,11 @@ private fun UpdateBanner(version: String, progress: Int, onInstall: () -> Unit) 
             horizontalArrangement = Arrangement.Center
         ) {
             Text(
-                text = if (progress in 0..99) "جارٍ التنزيل " + progress + "%" else "تحديث " + version + " متاح",
+                text = when {
+                    progress in 0..99 -> "جارٍ التنزيل " + progress + "%"
+                    hint != null -> hint
+                    else -> "تحديث " + version + " متاح"
+                },
                 color = Color.White,
                 fontSize = 12.5.sp,
                 fontFamily = PlexArabic,

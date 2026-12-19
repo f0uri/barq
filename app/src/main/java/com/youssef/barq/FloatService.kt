@@ -182,12 +182,20 @@ class FloatService : Service() {
         super.onCreate()
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         prefs = getSharedPreferences("barq_float", Context.MODE_PRIVATE)
-        startForegroundCompat(buildNotification())
+        // The window comes first. A sticky restart on Android 15 can arrive with no overlay at
+        // all, and a foreground service started without one is torn down with the process: the
+        // bubble is what this service is, so it exists before the service goes foreground.
+        showBubble()
+        // And if going foreground still fails (a restart the system refuses, a type it does not
+        // accept), stop cleanly instead of letting the exception take the process down.
+        if (runCatching { startForegroundCompat(buildNotification()) }.isFailure) {
+            stopSelf()
+            return
+        }
         // Built once, controller off, black shutter: no controller inflation and no surface
         // flash on the play path.
         playerView = newPlayerView()
         engine = PlayerEngine(this, engineListener()).also { it.attach(playerView!!) }
-        showBubble()
         handler.postDelayed(watchdog, 2_000)
         runCatching {
             (getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)

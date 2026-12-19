@@ -2,6 +2,8 @@ package com.youssef.barq
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -102,7 +104,30 @@ object Update {
         null
     }
 
+    /**
+     * Whether this app may hand an APK to the system installer.
+     *
+     * Barq never installed itself, so the permission is off by default and the very first tap on
+     * the update row used to end on a blocked screen with no way forward. minSdk is 26, so this
+     * check needs no version guard.
+     */
+    fun canInstall(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()
+
+    /** The system screen that grants it, opened on this app's own row. */
+    fun openInstallPermission(context: Context) {
+        val intent = Intent(
+            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:" + context.packageName)
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }
+    }
+
     fun install(context: Context, file: File) {
+        // The permission can be taken away between the download and this call.
+        if (!canInstall(context)) {
+            openInstallPermission(context)
+            return
+        }
         val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, "application/vnd.android.package-archive")
