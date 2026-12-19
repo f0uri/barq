@@ -10,7 +10,6 @@ import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
-import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -284,7 +283,13 @@ class InputPanel(
 
     fun focusField() {
         field.requestFocus()
-        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-        imm?.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+        // The overlay window gains focus a frame or two after addView(), so the request goes on
+        // the next frame instead of the same one. The insets controller is the API that is not
+        // deprecated: showSoftInput with SHOW_IMPLICIT is deprecated (API 30) and no longer has
+        // effect.
+        field.post {
+            androidx.core.view.ViewCompat.getWindowInsetsController(field)
+                ?.show(androidx.core.view.WindowInsetsCompat.Type.ime())
+        }
     }
 }
