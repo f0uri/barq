@@ -234,15 +234,8 @@ class FloatService : Service() {
         val text = clip?.primaryClip?.takeIf { it.itemCount > 0 }
             ?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
         val address = Links.extract(text)?.takeIf { CopyGate.isReelLink(it) }
-        android.util.Log.i(
-            "BarqClip",
-            "clipboard changed: readable=${text.isNotEmpty()} reel=${address ?: "none"}"
-        )
         if (address == null) return@OnPrimaryClipChangedListener
-        if (address == lastAuto) {
-            android.util.Log.i("BarqClip", "same link again, ignored: $address")
-            return@OnPrimaryClipChangedListener
-        }
+        if (address == lastAuto) return@OnPrimaryClipChangedListener
         lastAuto = address
         handler.post {
             if (layer == null) showLayer(address) else startResolveInLayer(address)
@@ -444,12 +437,14 @@ class FloatService : Service() {
         // the bottom edge to where he wants it, with the page's name and caption uncovered.
         val padBottom = dp(prefs.getInt("padBottom", 124))
         val frame = OverlayGeometry.videoArea(screenW, screenH, padTop, padBottom, strip)
-        android.util.Log.i(
-            "BarqGeom",
-            "screen=" + screenW + "x" + screenH + " density=" + density +
-                " statusInset=" + topInset() + " navInset=" + bottomInset() +
-                " strip=" + strip + " frame=" + frame
-        )
+        if (BuildConfig.DEBUG) {
+            android.util.Log.i(
+                "BarqGeom",
+                "screen=" + screenW + "x" + screenH + " density=" + density +
+                    " statusInset=" + topInset() + " navInset=" + bottomInset() +
+                    " strip=" + strip + " frame=" + frame
+            )
+        }
         val params = baseParams(frame.width, frame.height).apply {
             x = frame.x
             y = frame.y
@@ -518,24 +513,16 @@ class FloatService : Service() {
      * is taken for about 150ms, the link is read, and the focus goes straight back.
      */
     private fun copyTapped() {
-        android.util.Log.i("BarqClip", "click in Facebook: testing the clipboard in 300ms, no focus")
+        if (BuildConfig.DEBUG) {
+            android.util.Log.i("BarqClip", "click in Facebook: testing the clipboard in 300ms, no focus")
+        }
         handler.postDelayed({
             // Step one: read it without taking the focus. If this works, nothing else is needed.
             val plain = clipboardText()
             val plainLink = Links.extract(plain)?.takeIf { CopyGate.isReelLink(it) }
-            android.util.Log.i(
-                "BarqClip",
-                "no focus: len=" + plain.length + " reel=" + (plainLink ?: "none")
-            )
             if (plainLink != null) {
-                if (plainLink == lastAuto) {
-                    android.util.Log.i("BarqClip", "same link as last time, ignored")
-                    return@postDelayed
-                }
-                if (layer != null && plainLink == currentLink) {
-                    android.util.Log.i("BarqClip", "already playing this reel, nothing to do")
-                    return@postDelayed
-                }
+                if (plainLink == lastAuto) return@postDelayed
+                if (layer != null && plainLink == currentLink) return@postDelayed
                 lastAuto = plainLink
                 if (layer == null) showLayer(plainLink) else startResolveInLayer(plainLink)
                 return@postDelayed
@@ -548,10 +535,6 @@ class FloatService : Service() {
                 handler.postDelayed({
                     val withFocus = clipboardText()
                     val link = Links.extract(withFocus)?.takeIf { CopyGate.isReelLink(it) }
-                    android.util.Log.i(
-                        "BarqClip",
-                        "with focus: len=" + withFocus.length + " reel=" + (link ?: "none")
-                    )
                     if (link != null && link != lastAuto) {
                         lastAuto = link
                         startResolveInLayer(link)
@@ -638,12 +621,14 @@ class FloatService : Service() {
         view.post {
             val at = IntArray(2)
             view.getLocationOnScreen(at)
-            android.util.Log.i(
-                "BarqGeom",
-                "layer on screen: x=" + at[0] + " y=" + at[1] + " w=" + view.width + " h=" + view.height +
-                    " params x=" + (view.layoutParams as WindowManager.LayoutParams).x +
-                    " y=" + (view.layoutParams as WindowManager.LayoutParams).y
-            )
+            if (BuildConfig.DEBUG) {
+                android.util.Log.i(
+                    "BarqGeom",
+                    "layer on screen: x=" + at[0] + " y=" + at[1] + " w=" + view.width + " h=" + view.height +
+                        " params x=" + (view.layoutParams as WindowManager.LayoutParams).x +
+                        " y=" + (view.layoutParams as WindowManager.LayoutParams).y
+                )
+            }
         }
         removeBubble()
         layerFrame?.let { showLayerButtons(it) }
@@ -653,7 +638,7 @@ class FloatService : Service() {
         // reason goes to the icon.
         handler.postDelayed({
             if (layer != null && layerShown.not()) {
-                android.util.Log.i("BarqPlay", "no first frame in 6s, dropping the layer")
+                if (BuildConfig.DEBUG) android.util.Log.i("BarqPlay", "no first frame in 6s, dropping the layer")
                 closeLayer()
                 notifyText("ما قدرناش نشغلو الفيديو")
             }
@@ -672,7 +657,7 @@ class FloatService : Service() {
         } else {
             view.alpha = 1f
         }
-        android.util.Log.i("BarqPlay", "first frame: layer visible")
+        if (BuildConfig.DEBUG) android.util.Log.i("BarqPlay", "first frame: layer visible")
     }
 
     /**
@@ -721,7 +706,6 @@ class FloatService : Service() {
         pv.useController = false
         pv.setShutterBackgroundColor(Color.BLACK)
         pv.setKeepContentOnPlayerReset(false)
-        android.util.Log.i("BarqPlay", "playing id=" + (Links.id(currentLink) ?: "?") + " link=" + currentLink)
         val engine = this.engine ?: PlayerEngine(this, engineListener()).also { this.engine = it }
         if (currentLink.isNotBlank()) engine.open(currentLink, prefetched)
     }
