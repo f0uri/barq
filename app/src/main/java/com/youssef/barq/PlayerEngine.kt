@@ -3,6 +3,8 @@ package com.youssef.barq
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -64,6 +66,16 @@ class PlayerEngine(
                     .setDefaultRequestProperties(mapOf("User-Agent" to Ua.FB, "Referer" to Ua.REFERER))
             )
         )
+        // A reel is media: it takes the audio focus from whatever was playing, pauses for a call,
+        // and stops instead of shouting out of the speaker when the headphones come out.
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build(),
+            /* handleAudioFocus = */ true
+        )
+        .setHandleAudioBecomingNoisy(true)
         .build()
 
     init {
