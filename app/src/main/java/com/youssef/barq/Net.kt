@@ -49,8 +49,24 @@ object Http {
 /** The page, asked exactly once per attempt. */
 object Fetcher {
 
-    /** The page as text, or null when the request failed or answered nothing usable. */
-    fun page(link: String): String? {
+    /**
+     * What a page request came back with.
+     *
+     * It used to be a nullable string, which made "the server said 403" and "the phone has no
+     * network" the same answer - so the resolver asked a server that had already refused three
+     * more times, and once more with the rewritten share link.
+     */
+    sealed interface Page {
+        data class Body(val html: String) : Page
+
+        /** 4xx: the server answered and refused. Asking again does not change its mind. */
+        data class Denied(val code: Int) : Page
+
+        data object Failed : Page
+    }
+
+    /** The page, or which kind of no it was. */
+    fun page(link: String): Page {
         val request = Request.Builder()
             .url(link)
             .header("User-Agent", Ua.FB)
@@ -59,11 +75,20 @@ object Fetcher {
             .build()
         return try {
             Http.page.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return null
-                response.body?.string()
+                val code = response.code
+                if (code in 400..499) {
+                    response.body?.close()
+                    return Page.Denied(code)
+                }
+                if (!response.isSuccessful) {
+                    response.body?.close()
+                    return Page.Failed
+                }
+                val body = response.body?.string()
+                if (body.isNullOrBlank()) Page.Failed else Page.Body(body)
             }
         } catch (error: Exception) {
-            null
+            Page.Failed
         }
     }
 

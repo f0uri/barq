@@ -1,5 +1,10 @@
 package com.youssef.barq
 
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
 /**
  * A link becomes a playable address here.
  *
@@ -63,8 +68,9 @@ object Resolver {
      * Blocking: call it off the main thread.
      *
      * Three attempts at most, 600 ms apart, each one a single GET with an 11 s ceiling, and the
-     * twin probed with a one-byte range before it is trusted. If nothing works the answer says
-     * why, and the screen says it in its own words.
+     * addresses probed with a one-byte range before they are trusted. A 4xx ends it on the spot:
+     * the server answered, and asking again does not change its mind. If nothing works the answer
+     * says why, and the screen says it in its own words.
      */
     fun resolve(link: String): Result {
         val address = Links.extract(link) ?: return Result.Fail(Reason.NOT_A_REEL)
@@ -75,17 +81,21 @@ object Resolver {
         cached(id)?.let { return Result.Ok(it) }
         var sawPage = false
         repeat(ATTEMPTS) { attempt ->
-            val html = Fetcher.page(address)
-            if (html != null && html.isNotBlank()) {
-                sawPage = true
-                val found = Extract.parse(html)
-                if (!found.empty) {
-                    val ready = best(id, found)
-                    if (ready != null) {
-                        remember(ready)
-                        return Result.Ok(ready)
+            when (val page = Fetcher.page(address)) {
+                // A refusal is the answer: no retry, no rewritten link, no spinner left running.
+                is Fetcher.Page.Denied -> return Result.Fail(Reason.REFUSED)
+                is Fetcher.Page.Body -> {
+                    sawPage = true
+                    val found = Extract.parse(page.html)
+                    if (!found.empty) {
+                        val ready = best(id, found)
+                        if (ready != null) {
+                            remember(ready)
+                            return Result.Ok(ready)
+                        }
                     }
                 }
+                Fetcher.Page.Failed -> Unit
             }
             if (attempt < ATTEMPTS - 1) Thread.sleep(BETWEEN_MS)
         }
@@ -94,17 +104,20 @@ object Resolver {
         // is the same; only the shape Facebook answers with its player changes.
         val rewritten = Links.shareRewrite(address)
         if (rewritten != null) {
-            val html = Fetcher.page(rewritten)
-            if (html != null && html.isNotBlank()) {
-                sawPage = true
-                val found = Extract.parse(html)
-                if (!found.empty) {
-                    val ready = best(id, found)
-                    if (ready != null) {
-                        remember(ready)
-                        return Result.Ok(ready)
+            when (val page = Fetcher.page(rewritten)) {
+                is Fetcher.Page.Denied -> return Result.Fail(Reason.REFUSED)
+                is Fetcher.Page.Body -> {
+                    sawPage = true
+                    val found = Extract.parse(page.html)
+                    if (!found.empty) {
+                        val ready = best(id, found)
+                        if (ready != null) {
+                            remember(ready)
+                            return Result.Ok(ready)
+                        }
                     }
                 }
+                Fetcher.Page.Failed -> Unit
             }
         }
         return Result.Fail(if (sawPage) Reason.NO_VIDEO else Reason.NETWORK)
@@ -113,18 +126,31 @@ object Resolver {
     /**
      * Which of the page's addresses to keep.
      *
-     * The twin is tried first because it costs him no data; when it answers, both the standard and
+     * The twin is preferred because it costs him no data; when it answers, both the standard and
      * the high address are moved onto it. When it does not, the normal host is kept as it came.
      * An address that does not answer a one-byte range is dropped rather than handed to the player
      * to fail on.
      */
     private fun best(id: String, found: Found): Ready? {
-        val sdTwin = Extract.twin(found.sd)?.takeIf { Fetcher.answers(it) }
-        val hdTwin = Extract.twin(found.hd)?.takeIf { Fetcher.answers(it) }
-        val zeroRated = sdTwin != null || hdTwin != null
+        val sdTwin = Extract.twin(found.sd)
+        val hdTwin = Extract.twin(found.hd)
+        // Every probe the answer depends on runs at once. They used to run one after another
+        // before Ready was emitted, so the high pair - which the player never opens unless sd
+        // fails - sat between his tap and the first frame for nothing.
+        val answered = probe(
+            listOfNotNull(
+                sdTwin,
+                hdTwin,
+                found.sd.takeIf { it.isNotBlank() },
+                found.hd.takeIf { it.isNotBlank() }
+            )
+        )
+        val sdTwinOk = sdTwin?.takeIf { it in answered }
+        val hdTwinOk = hdTwin?.takeIf { it in answered }
+        val zeroRated = sdTwinOk != null || hdTwinOk != null
 
-        val sd = sdTwin ?: found.sd.takeIf { it.isNotBlank() && Fetcher.answers(it) }.orEmpty()
-        val hd = hdTwin ?: found.hd.takeIf { it.isNotBlank() && Fetcher.answers(it) }.orEmpty()
+        val sd = sdTwinOk ?: found.sd.takeIf { it.isNotBlank() && it in answered }.orEmpty()
+        val hd = hdTwinOk ?: found.hd.takeIf { it.isNotBlank() && it in answered }.orEmpty()
         val hls = found.hls.takeIf { it.isNotBlank() }.orEmpty()
         val dash = found.dash.takeIf { it.isNotBlank() }.orEmpty()
 
@@ -132,6 +158,26 @@ object Resolver {
         if (first.isBlank()) return null
         return Ready(id = id, sd = sd, hd = hd, hls = hls, zeroRated = zeroRated, at = System.currentTimeMillis())
     }
+
+    /** The probes, all at once: the answer is a set of addresses, not a queue. */
+    private fun probe(addresses: List<String>): Set<String> {
+        val distinct = addresses.distinct()
+        if (distinct.isEmpty()) return emptySet()
+        val futures = distinct.map { address ->
+            CompletableFuture.supplyAsync({ Fetcher.answers(address) }, probes)
+        }
+        return distinct.filterIndexed { index, _ ->
+            runCatching { futures[index].get(PROBE_WAIT_S, TimeUnit.SECONDS) }.getOrDefault(false)
+        }.toSet()
+    }
+
+    /** Probes run on their own threads: four of them, each with its own 4 s call ceiling. */
+    private val probes: ExecutorService = Executors.newCachedThreadPool { runnable ->
+        Thread(runnable, "barq-probe").apply { isDaemon = true }
+    }
+
+    /** Longer than a probe's own ceiling, so this wait never decides the answer. */
+    private const val PROBE_WAIT_S = 12L
 
     /** The line the screen shows for a refusal, in the app's own words. */
     fun line(reason: Reason): String = when (reason) {
