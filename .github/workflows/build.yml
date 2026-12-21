@@ -41,9 +41,11 @@ jobs:
       # The renders are best-effort in CI: Robolectric fetches its own Android runtime jar on the
       # first run, and a runner that cannot reach Maven for it must not block the release. The
       # engine tests above are the gate; this step only produces the images.
+      # The panel prefetch is invisible on screen, so this is where it is shown to happen. It is
+      # Robolectric too, which is why it rides here and not in the gate above.
       - name: Render the screens (best effort)
         continue-on-error: true
-        run: ./gradlew testDebugUnitTest --stacktrace --tests 'com.youssef.barq.ScreenshotTest'
+        run: ./gradlew testDebugUnitTest --stacktrace --tests 'com.youssef.barq.ScreenshotTest' --tests 'com.youssef.barq.InputPanelPrefetchTest'
 
       # The screenshots are the report: without this they stay on the runner.
       - name: Upload screenshots
