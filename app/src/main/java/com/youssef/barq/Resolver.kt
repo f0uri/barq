@@ -16,10 +16,12 @@ object Resolver {
         val sd: String,
         val hd: String,
         val hls: String,
+        /** A page that offers only a DASH manifest still has a video; it used to be dropped here. */
+        val dash: String = "",
         val zeroRated: Boolean,
         val at: Long
     ) {
-        val first: String get() = sd.ifBlank { hd.ifBlank { hls } }
+        val first: String get() = sd.ifBlank { hd.ifBlank { hls.ifBlank { dash } } }
         fun playable(): Boolean = first.isNotBlank()
     }
 
@@ -130,7 +132,15 @@ object Resolver {
 
         val first = sd.ifBlank { hd.ifBlank { hls.ifBlank { dash } } }
         if (first.isBlank()) return null
-        return Ready(id = id, sd = sd, hd = hd, hls = hls, zeroRated = zeroRated, at = System.currentTimeMillis())
+        return Ready(
+            id = id,
+            sd = sd,
+            hd = hd,
+            hls = hls,
+            dash = dash,
+            zeroRated = zeroRated,
+            at = System.currentTimeMillis()
+        )
     }
 
     /** The line the screen shows for a refusal, in the app's own words. */

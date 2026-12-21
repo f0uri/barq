@@ -49,6 +49,7 @@ class PlayerEngine(
     private var sd = ""
     private var hd = ""
     private var hls = ""
+    private var dash = ""
     private var id = ""
     private var link = ""
     private var refetched = false
@@ -156,13 +157,18 @@ class PlayerEngine(
         sd = ready.sd
         hd = ready.hd
         hls = ready.hls
+        dash = ready.dash
         buildQualities()
         // SD plays first: it is the address that starts fastest, and the picture is on screen
         // while the rest is still being decided. HD and its zero-rated twin come next, HLS last.
         // Every step is walked one address at a time when the one before it fails.
         val standard = listOf(sd).filter { it.isNotBlank() }
         val high = listOf(hd, hd.let { Extract.twin(it) ?: "" }).filter { it.isNotBlank() }.distinct()
-        chain = (standard + high).ifEmpty { listOf(hls).filter { it.isNotBlank() } }
+        // HLS and DASH go last, and they are always in the chain: they used to be a fallback for
+        // the case where sd and hd were both absent, never for the case where both were refused,
+        // which is the realistic one now that the MP4 addresses are signed and short-lived.
+        // ExoPlayer builds an HlsMediaSource and a DashMediaSource from the extension by itself.
+        chain = (standard + high + listOf(hls, dash)).filter { it.isNotBlank() }.distinct()
         chainIndex = 0
         val first = chain.firstOrNull().orEmpty()
         if (first.isBlank()) {
