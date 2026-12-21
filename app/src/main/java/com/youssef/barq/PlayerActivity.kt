@@ -34,6 +34,7 @@ class PlayerActivity : ComponentActivity() {
         const val EXTRA_SD = "sd"
         const val EXTRA_HD = "hd"
         const val EXTRA_HLS = "hls"
+        const val EXTRA_DASH = "dash"
         const val EXTRA_ZERO = "zero"
         const val EXTRA_ID = "id"
     }
@@ -53,6 +54,7 @@ class PlayerActivity : ComponentActivity() {
         val sd = intent.getStringExtra(EXTRA_SD).orEmpty()
         val hd = intent.getStringExtra(EXTRA_HD).orEmpty()
         val hls = intent.getStringExtra(EXTRA_HLS).orEmpty()
+        val dash = intent.getStringExtra(EXTRA_DASH).orEmpty()
 
         val root = FrameLayout(this).apply { setBackgroundColor(android.graphics.Color.BLACK) }
         val video = PlayerView(this)
@@ -73,12 +75,13 @@ class PlayerActivity : ComponentActivity() {
             true
         }
 
-        val prefetched = if (sd.isNotBlank() || hd.isNotBlank() || hls.isNotBlank()) {
+        val prefetched = if (sd.isNotBlank() || hd.isNotBlank() || hls.isNotBlank() || dash.isNotBlank()) {
             Resolver.Ready(
                 id = intent.getStringExtra(EXTRA_ID).orEmpty(),
                 sd = sd,
                 hd = hd,
                 hls = hls,
+                dash = dash,
                 zeroRated = intent.getBooleanExtra(EXTRA_ZERO, false),
                 at = System.currentTimeMillis()
             )

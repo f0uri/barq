@@ -129,6 +129,7 @@ fun BarqApp(initial: String = "") {
                 .putExtra(PlayerActivity.EXTRA_SD, resolved?.sd.orEmpty())
                 .putExtra(PlayerActivity.EXTRA_HD, resolved?.hd.orEmpty())
                 .putExtra(PlayerActivity.EXTRA_HLS, resolved?.hls.orEmpty())
+                .putExtra(PlayerActivity.EXTRA_DASH, resolved?.dash.orEmpty())
                 .putExtra(PlayerActivity.EXTRA_ZERO, resolved?.zeroRated ?: false)
         )
     }
