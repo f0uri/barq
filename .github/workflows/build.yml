@@ -36,16 +36,52 @@ jobs:
 
       # The gate: the link shapes, the string scan and the twin rewrite. No network, no device.
       - name: Run unit tests (no network, no device)
-        run: ./gradlew testDebugUnitTest --stacktrace --tests 'com.youssef.barq.LinksTest' --tests 'com.youssef.barq.ExtractTest' --tests 'com.youssef.barq.CopyGateTest' --tests 'com.youssef.barq.OverlayGeometryTest'
+        run: ./gradlew testDebugUnitTest --stacktrace --tests 'com.youssef.barq.LinksTest' --tests 'com.youssef.barq.ExtractTest' --tests 'com.youssef.barq.CopyGateTest' --tests 'com.youssef.barq.OverlayGeometryTest' --tests 'com.youssef.barq.UpdateTest'
+
+      # A --tests filter that matches nothing only fails when the whole filter matches nothing, so a
+      # renamed or deleted class leaves this gate green having run nothing. The report is checked
+      # for every class the gate names, so green means they actually ran.
+      - name: Assert the gate ran every class it names
+        shell: bash
+        run: |
+          for class in LinksTest ExtractTest CopyGateTest OverlayGeometryTest UpdateTest; do
+            file="app/build/test-results/testDebugUnitTest/TEST-com.youssef.barq.$class.xml"
+            if [ ! -f "$file" ]; then
+              echo "::error::$class produced no test report"
+              exit 1
+            fi
+            if grep -q 'tests="0"' "$file"; then
+              echo "::error::$class ran no tests"
+              exit 1
+            fi
+          done
+          echo "gate classes reported: LinksTest, ExtractTest, CopyGateTest, OverlayGeometryTest, UpdateTest"
 
       # The renders are best-effort in CI: Robolectric fetches its own Android runtime jar on the
       # first run, and a runner that cannot reach Maven for it must not block the release. The
+      # engine tests above are the gate; this step only produces the images.
       # engine tests above are the gate; this step produces the images and runs the classes that
-      # need a Robolectric runtime - two of them are guards, not pictures: PlayerSurfaceTest
-      # (the overlay's PlayerView is a TextureView) and PlayerLayerGestureTest (the swipe rules).
+      # need a Robolectric runtime. Some are guards, not pictures: PlayerSurfaceTest (the overlay's
+      # PlayerView is a TextureView), PlayerLayerGestureTest (the swipe rules), InputPanelPrefetchTest
+      # (the prefetch is invisible on screen) and ReelA11yServiceLifecycleTest (the hooks are static).
       - name: Render the screens (best effort)
         continue-on-error: true
-        run: ./gradlew testDebugUnitTest --stacktrace --tests 'com.youssef.barq.ScreenshotTest' --tests 'com.youssef.barq.InputPanelRenderTest' --tests 'com.youssef.barq.InsetsTest' --tests 'com.youssef.barq.PlayerLayerGestureTest' --tests 'com.youssef.barq.PlayerLayerRenderTest' --tests 'com.youssef.barq.PlayerSurfaceTest' --tests 'com.youssef.barq.SecondShareTest'
+        run: ./gradlew testDebugUnitTest --stacktrace --tests 'com.youssef.barq.ScreenshotTest' --tests 'com.youssef.barq.InputPanelRenderTest' --tests 'com.youssef.barq.InsetsTest' --tests 'com.youssef.barq.PlayerLayerGestureTest' --tests 'com.youssef.barq.PlayerLayerRenderTest' --tests 'com.youssef.barq.PlayerSurfaceTest' --tests 'com.youssef.barq.SecondShareTest' --tests 'com.youssef.barq.InputPanelPrefetchTest' --tests 'com.youssef.barq.ReelA11yServiceLifecycleTest'
+
+      # Best effort, like the step above: it says which Robolectric classes reported, so a green
+      # render step cannot hide a filter that matched nothing.
+      - name: Report which Robolectric classes ran (best effort)
+        continue-on-error: true
+        shell: bash
+        run: |
+          for class in ScreenshotTest InputPanelRenderTest InsetsTest PlayerLayerGestureTest PlayerLayerRenderTest PlayerSurfaceTest SecondShareTest InputPanelPrefetchTest ReelA11yServiceLifecycleTest; do
+            file="app/build/test-results/testDebugUnitTest/TEST-com.youssef.barq.$class.xml"
+            if [ -f "$file" ] && ! grep -q 'tests="0"' "$file"; then
+              echo "ran: $class"
+            else
+              echo "::warning::$class reported no results"
+            fi
+          done
 
       # The screenshots are the report: without this they stay on the runner.
       - name: Upload screenshots
