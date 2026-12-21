@@ -642,15 +642,6 @@ class FloatService : Service() {
         layerFrame?.let { showLayerButtons(it) }
         // A scroll in the app underneath closes the layer: our window never sees the swipe.
         ReelA11yService.onScroll = { if (layer != null) closeLayer() }
-        // If no frame arrives, nothing is left hanging invisibly: the layer is dropped and the
-        // reason goes to the icon.
-        handler.postDelayed({
-            if (layer != null && layerShown.not()) {
-                if (BuildConfig.DEBUG) android.util.Log.i("BarqPlay", "no first frame in 6s, dropping the layer")
-                closeLayer()
-                notifyText("ما قدرناش نشغلو الفيديو")
-            }
-        }, 6_000)
     }
 
     /** The first frame is drawn: the window becomes visible in one step. */
@@ -716,10 +707,29 @@ class FloatService : Service() {
         pv.setKeepContentOnPlayerReset(false)
         val engine = this.engine ?: PlayerEngine(this, engineListener()).also { this.engine = it }
         if (currentLink.isNotBlank()) engine.open(currentLink, prefetched)
+        // The six seconds start here, when a source is set - not when the window was added. The
+        // resolve happens in between, and on a slow line it takes longer than six seconds: the
+        // layer used to close under the spinner, say the video could not play, and the reel that
+        // arrived afterwards found no layer and never played.
+        frameWatchdog?.let { handler.removeCallbacks(it) }
+        val pending = Runnable {
+            if (layer != null && layerShown.not()) {
+                if (BuildConfig.DEBUG) android.util.Log.i("BarqPlay", "no first frame in 6s, dropping the layer")
+                closeLayer()
+                notifyText("ما قدرناش نشغلو الفيديو")
+            }
+        }
+        frameWatchdog = pending
+        handler.postDelayed(pending, 6_000)
     }
+
+    /** The no-first-frame watchdog: posted when a source is set, cleared when the layer goes. */
+    private var frameWatchdog: Runnable? = null
 
     /** X: the layer goes, the icon comes back. Nothing else is left running. */
     private fun closeLayer() {
+        frameWatchdog?.let { handler.removeCallbacks(it) }
+        frameWatchdog = null
         val view = layer ?: return
         ReelA11yService.onScroll = null
         remove(layerButtons)
