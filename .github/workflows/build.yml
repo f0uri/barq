@@ -36,7 +36,7 @@ jobs:
 
       # The gate: the link shapes, the string scan and the twin rewrite. No network, no device.
       - name: Run unit tests (no network, no device)
-        run: ./gradlew testDebugUnitTest --stacktrace --tests 'com.youssef.barq.LinksTest' --tests 'com.youssef.barq.ExtractTest'
+        run: ./gradlew testDebugUnitTest --stacktrace --tests 'com.youssef.barq.LinksTest' --tests 'com.youssef.barq.ExtractTest' --tests 'com.youssef.barq.CopyGateTest' --tests 'com.youssef.barq.OverlayGeometryTest'
 
       # The renders are best-effort in CI: Robolectric fetches its own Android runtime jar on the
       # first run, and a runner that cannot reach Maven for it must not block the release. The
