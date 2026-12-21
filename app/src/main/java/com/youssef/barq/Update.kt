@@ -76,9 +76,9 @@ object Update {
             val body = response.body ?: return null
             val total = body.contentLength()
             val file = File(context.cacheDir, "barq-update.apk")
+            var written = 0L
             file.outputStream().use { out ->
                 val buffer = ByteArray(64 * 1024)
-                var written = 0L
                 var lastPercent = -1
                 body.byteStream().use { input ->
                     while (true) {
@@ -96,11 +96,25 @@ object Update {
                     }
                 }
             }
+            // A stream that stops before the length the server announced is a dropped line, not a
+            // smaller APK. Handing it to the installer gets "app not installed" and nothing to act
+            // on; null says the download failed and he can tap again. The partial file goes too.
+            if (!complete(written, total)) {
+                file.delete()
+                return null
+            }
             file
         }
     } catch (error: Exception) {
         null
     }
+
+    /**
+     * True when the bytes on disk are the whole file the server announced.
+     *
+     * A server that sends no length (-1) is taken at its word: there is nothing to compare against.
+     */
+    internal fun complete(written: Long, total: Long): Boolean = total <= 0 || written == total
 
     fun install(context: Context, file: File) {
         val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
