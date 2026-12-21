@@ -57,7 +57,10 @@ class ReelA11yService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
+        // Both hooks, not just the scroll: a static reference left behind keeps the service's
+        // listener - and through it the floating service - alive after the service is gone.
         onScroll = null
+        onCopyClick = null
         super.onDestroy()
     }
 }

@@ -12,15 +12,6 @@ object CopyGate {
     /** The only package whose copy item may trigger anything. */
     const val FACEBOOK_PACKAGE = "com.facebook.katana"
 
-    private val COPY_WORDS = listOf("نسخ الرابط", "نسخ", "copy link", "copy")
-
-    /** The label of the node that was pressed. Nothing else is read from the screen. */
-    fun isCopyLabel(label: String?): Boolean {
-        if (label.isNullOrBlank()) return false
-        val lower = label.lowercase()
-        return COPY_WORDS.any { lower.contains(it) }
-    }
-
     /**
      * Armed and Facebook. The label is not matched here on purpose: a click anywhere in Facebook
      * is the trigger, and what decides is the clipboard itself, checked afterwards. Matching text
