@@ -31,11 +31,45 @@ import kotlin.math.min
 class InputPanel(
     context: Context,
     private val onClose: () -> Unit,
-    private val onSubmit: (String) -> Unit
+    private val onSubmit: (String) -> Unit,
+    /** Started while he is still pasting, so the watch tap reads the resolver's five-minute cache. */
+    private val onPrefetch: (String) -> Unit = {}
 ) : FrameLayout(context) {
 
     private val density = resources.displayMetrics.density
     private fun dp(value: Number): Int = (value.toFloat() * density).toInt()
+
+    /**
+     * The prefetch, debounced.
+     *
+     * The watcher fires on every keystroke once the text is a valid reel address, and the resolver
+     * has no debounce of its own (the 600 ms in BarqApp belongs to the Compose path). Without this
+     * a paste would be a burst of requests to Facebook. One address is prefetched once: the last
+     * one is remembered, so a long paste does not resolve the same reel again on every character.
+     */
+    private val prefetchHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var pendingPrefetch = ""
+    private var donePrefetch = ""
+
+    private val prefetchJob = Runnable {
+        val address = pendingPrefetch
+        if (address.isNotBlank() && address != donePrefetch) {
+            donePrefetch = address
+            onPrefetch(address)
+        }
+    }
+
+    private companion object {
+        /** Long enough that a paste is one request, short enough to be done before the tap. */
+        const val PREFETCH_DELAY_MS = 600L
+    }
+
+    private fun prefetch(address: String) {
+        if (address.isBlank() || address == donePrefetch) return
+        pendingPrefetch = address
+        prefetchHandler.removeCallbacks(prefetchJob)
+        prefetchHandler.postDelayed(prefetchJob, PREFETCH_DELAY_MS)
+    }
 
     private val regular = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.ibm_plex_sans_arabic_regular)
     private val bold = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.ibm_plex_sans_arabic_bold)
@@ -208,12 +242,12 @@ class InputPanel(
                 if (full.isNotBlank() && s?.toString() == middleEllipsis(full, 14, 11)) return
                 val address = Links.extract(s?.toString().orEmpty()) ?: return
                 if (Links.kind(address) == LinkKind.UNKNOWN) return
-                pending = address
+                prefetch(address)
             }
         })
     }
 
-    private var pending: String = ""
+
     /** The link as pasted, while the field shows its shortened form. */
     private var full: String = ""
 
@@ -225,6 +259,7 @@ class InputPanel(
      * panel says so instead of doing nothing.
      */
     fun pasteFromClipboard() {
+        prefetchHandler.removeCallbacks(prefetchJob)
         val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val text = clip?.primaryClip?.takeIf { it.itemCount > 0 }
             ?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
@@ -241,7 +276,7 @@ class InputPanel(
     /** Fills the field from a link, as a paste would. Used by the test and by a share. */
     fun fill(link: String) {
         full = link
-        pending = link
+        prefetch(link)
         if (field.hasFocus()) {
             field.setText(link)
         } else {
@@ -260,6 +295,7 @@ class InputPanel(
     }
 
     fun submit() {
+        prefetchHandler.removeCallbacks(prefetchJob)
         val source = if (full.isNotBlank() && !field.hasFocus()) full else field.text.toString()
         val address = Links.extract(source)
         if (address == null || Links.kind(address) == LinkKind.UNKNOWN) {

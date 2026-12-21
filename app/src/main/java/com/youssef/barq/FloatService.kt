@@ -758,7 +758,10 @@ class FloatService : Service() {
         val view = InputPanel(
             context = this,
             onClose = { closePanel() },
-            onSubmit = { address -> startResolve(address) }
+            onSubmit = { address -> startResolve(address) },
+            // He is still looking at the panel: the resolve runs now, so the watch tap reads the
+            // five-minute cache instead of paying for the page and the probes.
+            onPrefetch = { address -> Thread { Resolver.resolve(address) }.start() }
         )
         panelView = view
 
