@@ -283,7 +283,13 @@ class FloatService : Service() {
             it.layoutParams = (it.layoutParams as WindowManager.LayoutParams).apply { x = bubbleX; y = bubbleY }
             runCatching { windowManager.updateViewLayout(it, it.layoutParams) }
         }
-        if (fullscreen) applyWindowLayout()
+        // A layer is the video's own rectangle. Facebook lays out differently in landscape, so the
+        // same fractions would land somewhere plausible and not over the reel: it closes instead.
+        if (layer != null) closeLayer()
+        // Unconditional, not fullscreen-only. The floating window kept its portrait x/y on a
+        // landscape screen, which can put it off-screen entirely; applyWindowLayout() returns early
+        // when there is no window and reclamps the floating case itself.
+        applyWindowLayout()
         chrome?.applyAdaptive(if (fullscreen) screenW else windowWidth, fullscreen)
     }
 

@@ -1,6 +1,7 @@
 package com.youssef.barq
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -52,6 +53,34 @@ class OverlayGeometryTest {
         assertTrue(frame.y + frame.height <= screenH - bottom - 72)
         assertEquals(700, frame.width)
         assertEquals(700 * 9 / 16, frame.height)
+    }
+
+    @Test
+    fun aPortraitPlacementReclampsInsideALandscapeScreen() {
+        // The window does not rotate with the screen: its saved x/y are portrait numbers. On the
+        // landscape display they are clamped into the usable area instead of hanging off the edge.
+        val landscapeW = 2400
+        val landscapeH = 1080
+        val frame = OverlayGeometry.floating(landscapeW, landscapeH, 700, 1800, 1900, top, bottom, 72)
+        assertTrue("x stays on the screen", frame.x >= 0 && frame.x + frame.width <= landscapeW)
+        assertTrue("y stays on the screen", frame.y >= top && frame.y + frame.height <= landscapeH - bottom - 72)
+    }
+
+    @Test
+    fun rotationRelaysOutEveryWindowItOwns() {
+        // The bug this guards: onConfigurationChanged re-laid-out the window only when it was
+        // fullscreen, so a floating window kept its portrait rectangle, and an open layer was not
+        // touched at all.
+        val raw = File("src/main/java/com/youssef/barq/FloatService.kt").readText()
+        // Only the method: the rest of the file contains closeLayer() calls that would make this
+        // assertion pass without the rotation path doing anything.
+        val block = raw.substringAfter("override fun onConfigurationChanged").substringBefore("// ----")
+        assertFalse(
+            "the window must be re-laid-out in both states",
+            block.contains("if (fullscreen) applyWindowLayout()")
+        )
+        assertTrue("applyWindowLayout() runs on every rotation", block.contains("applyWindowLayout()"))
+        assertTrue("an open layer closes on rotation", block.contains("closeLayer()"))
     }
 
     @Test
