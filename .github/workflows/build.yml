@@ -40,10 +40,12 @@ jobs:
 
       # The renders are best-effort in CI: Robolectric fetches its own Android runtime jar on the
       # first run, and a runner that cannot reach Maven for it must not block the release. The
-      # engine tests above are the gate; this step only produces the images.
+      # engine tests above are the gate; this step produces the images and runs the classes that
+      # need a Robolectric runtime - two of them are guards, not pictures: PlayerSurfaceTest
+      # (the overlay's PlayerView is a TextureView) and PlayerLayerGestureTest (the swipe rules).
       - name: Render the screens (best effort)
         continue-on-error: true
-        run: ./gradlew testDebugUnitTest --stacktrace --tests 'com.youssef.barq.ScreenshotTest'
+        run: ./gradlew testDebugUnitTest --stacktrace --tests 'com.youssef.barq.ScreenshotTest' --tests 'com.youssef.barq.InputPanelRenderTest' --tests 'com.youssef.barq.InsetsTest' --tests 'com.youssef.barq.PlayerLayerGestureTest' --tests 'com.youssef.barq.PlayerLayerRenderTest' --tests 'com.youssef.barq.PlayerSurfaceTest' --tests 'com.youssef.barq.SecondShareTest'
 
       # The screenshots are the report: without this they stay on the runner.
       - name: Upload screenshots

@@ -18,7 +18,7 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * The vertical drag that closes the layer, and the gestures that must not.
  *
- * The drag has to clear 24dp and be more vertical than horizontal: a tap still plays and pauses,
+ * The drag has to clear 12dp and be more vertical than horizontal: a tap still plays and pauses,
  * and a sideways movement is not a dismissal.
  */
 @RunWith(AndroidJUnit4::class)
