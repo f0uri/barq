@@ -38,6 +38,25 @@ jobs:
       - name: Run unit tests (no network, no device)
         run: ./gradlew testDebugUnitTest --stacktrace --tests 'com.youssef.barq.LinksTest' --tests 'com.youssef.barq.ExtractTest' --tests 'com.youssef.barq.UpdateTest'
 
+      # A --tests filter that matches nothing only fails when the whole filter matches nothing, so a
+      # renamed or deleted class leaves this gate green having run nothing. The report is checked
+      # for every class the gate names, so green means they actually ran.
+      - name: Assert the gate ran every class it names
+        shell: bash
+        run: |
+          for class in LinksTest ExtractTest UpdateTest; do
+            file="app/build/test-results/testDebugUnitTest/TEST-com.youssef.barq.$class.xml"
+            if [ ! -f "$file" ]; then
+              echo "::error::$class produced no test report"
+              exit 1
+            fi
+            if grep -q 'tests="0"' "$file"; then
+              echo "::error::$class ran no tests"
+              exit 1
+            fi
+          done
+          echo "gate classes reported: LinksTest, ExtractTest, UpdateTest"
+
       # The renders are best-effort in CI: Robolectric fetches its own Android runtime jar on the
       # first run, and a runner that cannot reach Maven for it must not block the release. The
       # engine tests above are the gate; this step only produces the images.
