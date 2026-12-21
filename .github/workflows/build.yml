@@ -36,14 +36,33 @@ jobs:
 
       # The gate: the link shapes, the string scan and the twin rewrite. No network, no device.
       - name: Run unit tests (no network, no device)
-        run: ./gradlew testDebugUnitTest --stacktrace --tests 'com.youssef.barq.LinksTest' --tests 'com.youssef.barq.ExtractTest'
+        run: ./gradlew testDebugUnitTest --stacktrace --tests 'com.youssef.barq.LinksTest' --tests 'com.youssef.barq.ExtractTest' --tests 'com.youssef.barq.CopyGateTest'
+
+      # A --tests filter that matches nothing only fails when the whole filter matches nothing, so a
+      # renamed or deleted class leaves this gate green having run nothing. The report is checked
+      # for every class the gate names, so green means they actually ran.
+      - name: Assert the gate ran every class it names
+        shell: bash
+        run: |
+          for class in LinksTest ExtractTest CopyGateTest; do
+            file="app/build/test-results/testDebugUnitTest/TEST-com.youssef.barq.$class.xml"
+            if [ ! -f "$file" ]; then
+              echo "::error::$class produced no test report"
+              exit 1
+            fi
+            if grep -q 'tests="0"' "$file"; then
+              echo "::error::$class ran no tests"
+              exit 1
+            fi
+          done
+          echo "gate classes reported: LinksTest, ExtractTest, CopyGateTest"
 
       # The renders are best-effort in CI: Robolectric fetches its own Android runtime jar on the
       # first run, and a runner that cannot reach Maven for it must not block the release. The
       # engine tests above are the gate; this step only produces the images.
       - name: Render the screens (best effort)
         continue-on-error: true
-        run: ./gradlew testDebugUnitTest --stacktrace --tests 'com.youssef.barq.ScreenshotTest'
+        run: ./gradlew testDebugUnitTest --stacktrace --tests 'com.youssef.barq.ScreenshotTest' --tests 'com.youssef.barq.ReelA11yServiceLifecycleTest'
 
       # The screenshots are the report: without this they stay on the runner.
       - name: Upload screenshots
