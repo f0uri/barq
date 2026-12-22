@@ -1156,7 +1156,16 @@ class FloatService : Service() {
         }
     }
 
-    private fun buildNotification(): Notification {
+    /**
+     * The one notification, text and all.
+     *
+     * There used to be two builders for the same id: this one with the tap and the two buttons,
+     * used once from onCreate, and a second one inside [notifyText] without either. The first
+     * playback tick rewrote 4107 with the second, so the buttons and the tap disappeared as soon
+     * as a reel started, and the same happened on every failure path - exactly when the close
+     * button matters most. One builder, so they cannot drift apart again.
+     */
+    private fun buildNotification(text: String = "الأيقونة العائمة"): Notification {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) {
             val channel = NotificationChannel(CHANNEL, "الأيقونة العائمة", NotificationManager.IMPORTANCE_LOW).apply {
@@ -1179,7 +1188,7 @@ class FloatService : Service() {
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(currentTitle.ifBlank { "برق" })
-            .setContentText("الأيقونة العائمة")
+            .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -1196,17 +1205,9 @@ class FloatService : Service() {
     private fun notifyText(text: String) {
         if (text == lastNotice) return
         lastNotice = text
-        val notification = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle(currentTitle.ifBlank { "برق" })
-            .setContentText(text)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
         if (!canNotify()) return
         runCatching {
-            NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification)
+            NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, buildNotification(text))
         }
     }
 
