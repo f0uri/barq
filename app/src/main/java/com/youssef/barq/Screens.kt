@@ -245,7 +245,7 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .height(52.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(if (state.link.isBlank()) Tokens.Surface2 else Tokens.Accent)
+                        .background(if (state.link.isBlank()) Tokens.Surface2 else Tokens.AccentFill)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,

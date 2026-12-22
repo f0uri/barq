@@ -19,7 +19,17 @@ import androidx.compose.ui.unit.sp
  * is برق's, which is the one substitution the brief allows.
  */
 object Tokens {
+    /** The brand red. Strokes, tints, progress, icons and thumbnails: non-text, so 3:1 applies. */
     val Accent = Color(0xFFFA2D48)
+
+    /**
+     * The same red, darker, for a fill that carries white text.
+     *
+     * White on [Accent] measures 3.79:1, under the 4.5:1 floor for text below 18pt (14pt bold),
+     * which is every button label in the app. This one measures 4.71:1. It is the value he already
+     * uses in nazla and tv for exactly this, not a new one.
+     */
+    val AccentFill = Color(0xFFE0223B)
     val OnAccent = Color(0xFFFFFFFF)
     val Ground = Color(0xFF0B1020)
     val Surface = Color(0xFF141B2E)
@@ -27,7 +37,13 @@ object Tokens {
     val Stroke = Color(0xFF26314A)
     val Text = Color(0xFFE9EEF9)
     val Text2 = Color(0xFF9AA7C2)
-    val Text3 = Color(0xFF6E7B96)
+    /**
+     * The quiet text: placeholders and the version line.
+     *
+     * It was #6E7B96, which measured 3.64:1 on [Surface2], 4.03:1 on [Surface] and 4.45:1 on
+     * [Ground] - under the 4.5:1 floor on all three. This one measures 4.76 / 5.26 / 5.82.
+     */
+    val Text3 = Color(0xFF828FA9)
     val Error = Color(0xFFFF8A80)
 }
 

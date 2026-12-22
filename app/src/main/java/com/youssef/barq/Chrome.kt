@@ -271,7 +271,8 @@ class Chrome(
             setPadding(dp(18), dp(7), dp(18), dp(7))
             background = GradientDrawable().apply {
                 cornerRadius = dp(if (big) 20 else 16).toFloat()
-                setColor(0xFFFA2D48.toInt())
+                // White text sits on this one: the darker red, 4.71:1.
+                setColor(0xFFE0223B.toInt())
             }
             setOnClickListener { hideError() }
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -401,7 +402,8 @@ class Chrome(
                 if (index == selected) {
                     background = GradientDrawable().apply {
                         cornerRadius = dp(10).toFloat()
-                        setColor(0xFFFA2D48.toInt())
+                        // White at 12sp sits on this chip: the darker red, 4.71:1.
+                        setColor(0xFFE0223B.toInt())
                     }
                 }
                 setOnClickListener {

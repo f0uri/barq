@@ -126,12 +126,15 @@ class PlayerLayer(
                 text = "حاول مرة أخرى"
                 typeface = bold
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
-                setTextColor(0xFFE9EEF9.toInt())
+                // White, not the #E9EEF9 used elsewhere: on the fill below, #E9EEF9 measures 4.05:1
+                // and white measures 4.71:1.
+                setTextColor(0xFFFFFFFF.toInt())
                 gravity = Gravity.CENTER
                 setPadding(dp(18), dp(9), dp(18), dp(9))
                 background = GradientDrawable().apply {
                     cornerRadius = dp(14).toFloat()
-                    setColor(0xFFFA2D48.toInt())
+                    // White text sits on this one: the darker red, 4.71:1 (the accent is 3.79:1).
+                    setColor(0xFFE0223B.toInt())
                 }
                 setOnClickListener { onRetry() }
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {

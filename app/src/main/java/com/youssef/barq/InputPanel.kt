@@ -139,7 +139,7 @@ class InputPanel(
             // No theme underline inside the rounded field.
             background = null
             setPadding(0, dp(10), 0, dp(10))
-            setHintTextColor(0xFF6E7B96.toInt())
+            setHintTextColor(0xFF828FA9.toInt())
             setTextColor(0xFFE9EEF9.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
@@ -200,9 +200,10 @@ class InputPanel(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setTextColor(Color.WHITE)
             setPadding(dp(16), dp(13), dp(16), dp(13))
+            // The fill behind white text: the darker red, 4.71:1. The accent stays for the arc.
             background = GradientDrawable().apply {
                 cornerRadius = dp(16).toFloat()
-                setColor(0xFFFA2D48.toInt())
+                setColor(0xFFE0223B.toInt())
             }
             setOnClickListener { submit() }
         }
