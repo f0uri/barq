@@ -30,6 +30,15 @@ object Tokens {
      * uses in nazla and tv for exactly this, not a new one.
      */
     val AccentFill = Color(0xFFE0223B)
+
+    /**
+     * The accent as text, on the dark surfaces.
+     *
+     * [Accent] as text measures 4.51:1 on [Surface] and 4.99:1 on [Ground], but 4.08:1 on
+     * [Surface2], under the 4.5:1 floor. This one measures 5.30 / 5.85 / 4.79 on those three. It is
+     * the value nazla and tv use for the same job; the name is the role, not the app.
+     */
+    val AccentText = Color(0xFFFF4D63)
     val OnAccent = Color(0xFFFFFFFF)
     val Ground = Color(0xFF0B1020)
     val Surface = Color(0xFF141B2E)

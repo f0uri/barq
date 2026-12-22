@@ -380,7 +380,7 @@ fun HomeScreen(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = PlexArabic,
-                    color = if (a11yOn) Tokens.Accent else Tokens.Text,
+                    color = if (a11yOn) Tokens.AccentText else Tokens.Text,
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
                         .background(Tokens.Surface2)

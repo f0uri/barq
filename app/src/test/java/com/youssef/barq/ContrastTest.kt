@@ -64,6 +64,22 @@ class ContrastTest {
     }
 
     @Test
+    fun theAccentAsTextMeetsTheFloorOnEverySurface() {
+        // The accent itself fails on Surface2 (4.08:1), so a text use needs the lighter red.
+        val accentText = token("AccentText")
+        for (surface in listOf("Surface2", "Surface", "Ground")) {
+            val ratio = contrast(accentText, token(surface))
+            assertTrue("accent text on $surface measures $ratio, under 4.5:1", ratio >= 4.5)
+        }
+        assertTrue(
+            "the accent as text on Surface2 is why AccentText exists",
+            contrast(token("Accent"), token("Surface2")) < 4.5
+        )
+        val screens = File("src/main/java/com/youssef/barq/Screens.kt").readText()
+        assertTrue("the state label uses the text red", screens.contains("Tokens.AccentText"))
+    }
+
+    @Test
     fun everyFillBehindWhiteTextUsesTheDarkerRed() {
         val screens = File("src/main/java/com/youssef/barq/Screens.kt").readText()
         val panel = File("src/main/java/com/youssef/barq/InputPanel.kt").readText()
