@@ -122,6 +122,19 @@ fun BarqApp(initial: String = "") {
     fun openPlayer(address: String) {
         val id = Links.id(address) ?: address
         val resolved = ready?.takeIf { it.id == id } ?: Resolver.cached(id)
+        // One player at a time. The overlay runs its own engine in its own window, above this
+        // screen, so without this the full player started underneath it and two reels played at
+        // once - two audio tracks, two decoders. ACTION_STOP closes the layer and the window,
+        // releases that engine and puts the icon back, so the icon stays and only the playing
+        // window goes. The guard is the point: sending it unconditionally would start the service,
+        // and its onCreate shows the icon as a side effect of tapping watch.
+        if (FloatService.isRunning) {
+            runCatching {
+                context.startService(
+                    Intent(context, FloatService::class.java).setAction(FloatService.ACTION_STOP)
+                )
+            }
+        }
         context.startActivity(
             Intent(context, PlayerActivity::class.java)
                 .putExtra(PlayerActivity.EXTRA_LINK, address)
