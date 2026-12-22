@@ -99,6 +99,16 @@ class FloatService : Service() {
 
     private var bubbleX = 0
     private var bubbleY = 0
+
+    /**
+     * The 180 ms snap to the nearest edge, while it runs.
+     *
+     * It used to be a local, so nothing could cancel it: grabbing the icon again inside those
+     * 180 ms left the animation writing x while the finger wrote x, and the icon jumped toward the
+     * old target under his thumb. Held here so the touch, a new snap and the service's own end can
+     * all stop it.
+     */
+    private var snap: ValueAnimator? = null
     private var windowX = 0
     private var windowY = 0
     private var windowWidth = 0
@@ -264,6 +274,8 @@ class FloatService : Service() {
                 .removePrimaryClipChangedListener(clipListener)
         }
         ReelA11yService.onCopyClick = null
+        snap?.cancel()
+        snap = null
         super.onDestroy()
         isRunning = false
         handler.removeCallbacksAndMessages(null)
@@ -353,6 +365,9 @@ class FloatService : Service() {
         return View.OnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    // Before fromX: a snap still running means bubbleX is on its way somewhere.
+                    snap?.cancel()
+                    snap = null
                     downX = event.rawX
                     downY = event.rawY
                     fromX = bubbleX
@@ -385,9 +400,11 @@ class FloatService : Service() {
 
     /** The nearest edge, 180ms, then the position is what the next start uses. */
     private fun snapBubble(size: Int) {
+        snap?.cancel()
         val margin = dp(4)
         val target = if (bubbleX + size / 2 < screenW / 2) margin else screenW - size - margin
         val animator = ValueAnimator.ofInt(bubbleX, target).setDuration(180)
+        snap = animator
         animator.addUpdateListener { value ->
             bubbleX = value.animatedValue as Int
             val view = bubble ?: return@addUpdateListener
@@ -396,7 +413,19 @@ class FloatService : Service() {
             runCatching { windowManager.updateViewLayout(view, params) }
         }
         animator.addListener(object : android.animation.AnimatorListenerAdapter() {
+            private var cancelled = false
+
+            override fun onAnimationCancel(animation: android.animation.Animator) {
+                cancelled = true
+            }
+
+            /**
+             * Only a snap that reached the edge is the next start's position. cancel() sends
+             * onAnimationEnd too, so the flag is what separates the two.
+             */
             override fun onAnimationEnd(animation: android.animation.Animator) {
+                if (snap === animation) snap = null
+                if (cancelled) return
                 prefs.edit().putInt("bx", bubbleX).putInt("by", bubbleY).apply()
             }
         })
