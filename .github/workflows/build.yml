@@ -211,6 +211,9 @@ jobs:
         with:
           tag_name: v${{ steps.version.outputs.version }}
           name: Barq v${{ steps.version.outputs.version }}
+          # What changed for the person using it, kept in the repo so it is reviewed like code.
+          # Update it with every version bump; it is not generated from the commits.
+          body_path: RELEASE_NOTES.md
           files: app/build/outputs/apk/release/app-release.apk
           make_latest: true
 
